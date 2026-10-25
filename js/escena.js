@@ -495,7 +495,7 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
     const d = encuadre(mirando); const p0 = camObj.pos.clone(), m0 = camObj.mira.clone();
     return tweenCam(dur, k => { camObj.pos.lerpVectors(p0, d.pos, k); camObj.mira.lerpVectors(m0, d.mira, k); }, ease.io);
   }
-  let cine = false, camFija = null, fijo = false, velocidad = 1;
+  let cine = false, camFija = null, fijo = false, velocidad = 1, turbo = 1;
   function grilla(v) { for (const t of Object.values(tableros)) { t.grilla.visible = v; t.marco.visible = v; t.rot.visible = v; t.marcas.visible = v; t.sondeos.visible = v; t.resalte.visible = v; } }
   function cinematica(v) { cine = v; }
   function margenes(sup, inf) { margenSup = sup; margenInf = inf; if (fijo) return; const d = encuadre(mirando); camObj.pos.copy(d.pos); camObj.mira.copy(d.mira); }
@@ -611,6 +611,7 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
   }
   // opts.cine: la cámara baja al ras del agua, como en una película · opts.alGolpe: aviso del momento del estallido
   async function hundir(tab, h, bando, opts = {}) {
+    turbo = 1;
     let clave = null, e = null;
     for (const [k, x] of barcos[tab]) { const d = x.desc; if (d.rol === h.rol && d.r === h.r && d.c === h.c && d.h === h.h) { clave = k; e = x; } }
     if (!e) { clave = 'hundiendo-' + h.rol; e = ponerBarco(tab, clave, h, bando); propios(e.obj); e.obj.userData.aparece = opts.cine ? 1 : .2; }
@@ -667,7 +668,10 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
     escena.remove(o); barcos[tab].delete(clave);
     ponerRestos(tab + ':' + h.rol, pos, rol(h.rol).largo, h.h, Math.random, true);
     if (opts.cine) { await espera(.7); fijo = false; rellenoExtra = 0; await volver(1.4); grilla(true); }
+    turbo = 1;
   }
+  // el botón "saltar": la película corre a toda velocidad hasta el final
+  function saltar() { turbo = 14; }
   function setIntervalo(cada, fn) { const it = { cada, fn, acc: 0 }; intervalos.add(it); return () => intervalos.delete(it); }
   const intervalos = new Set();
 
@@ -759,7 +763,7 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
     if (dormido && !unSolo) return; // tapado por la portada: no gastar batería
     const dt = Math.min(reloj3.getDelta(), .05) * velocidad, t = reloj3.elapsedTime; reloj = t;
     uCielo.uT.value = t;
-    for (let i = tweens.length - 1; i >= 0; i--) { const w = tweens[i]; w.t += dt; const k = Math.min(1, w.t / w.dur); w.fn(w.e(k)); if (k >= 1) { tweens.splice(i, 1); w.res(); } }
+    for (let i = tweens.length - 1; i >= 0; i--) { const w = tweens[i]; w.t += dt * turbo; const k = Math.min(1, w.t / w.dur); w.fn(w.e(k)); if (k >= 1) { tweens.splice(i, 1); w.res(); } }
     for (const it of intervalos) { it.acc += dt; while (it.acc >= it.cada) { it.acc -= it.cada; it.fn(); } }
     // barcos meciéndose
     for (const tab of ['mio', 'rival']) for (const e of barcos[tab].values()) {
@@ -875,7 +879,7 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
     ponerMapa, margenes, mirar, mirando: () => mirando, enfocar, volver, grilla, cinematica,
     flota, ponerFuegos, ponerRestos: (clave, tab, d) => { const { pos } = posBarco(tab, d); ponerRestos(clave, pos, rol(d.rol).largo, d.h, semilla(clave)); },
     quitarRestos, marcas, limpiarMarcas, insignias, resaltar, ponerMina, limpiarRival,
-    disparo, bengala, sondeo, maniobrar, revelar, hundir,
+    disparo, bengala, sondeo, maniobrar, revelar, hundir, saltar,
     explosion, chorro, temblar: f => { temblor = Math.max(temblor, f); }, destello: f => { flash = Math.max(flash, f); },
     celdaEn, centroCelda, espera,
     pantallaDe(tab, r, c) { const p = centroCelda(tab, r, c).project(cam); const rect = canvas.getBoundingClientRect(); return { x: rect.left + (p.x + 1) / 2 * rect.width, y: rect.top + (1 - p.y) / 2 * rect.height }; },

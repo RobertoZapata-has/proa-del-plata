@@ -269,6 +269,78 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stro
 body.pelicula #arriba,body.pelicula #abajo,body.pelicula #avisos{opacity:0;pointer-events:none;transition:opacity .4s}
 #arriba,#abajo,#avisos{transition:opacity .4s}
 
+/* ---------- saltar la película ---------- */
+#saltar,#final .saltar{position:absolute;right:14px;bottom:calc(12vh + 14px);pointer-events:auto;border:2.5px solid #fff;border-radius:99px;background:rgba(15,42,82,.85);color:#fff;font-family:var(--redonda);font-weight:800;font-size:14px;padding:8px 16px;box-shadow:0 0 0 2px var(--marino),0 4px 12px #0008;cursor:pointer;animation:entra .3s .8s both}
+#final .saltar{position:fixed;bottom:calc(var(--sb) + 18px);z-index:51;animation-delay:.4s}
+
+/* ---------- la botella con mensaje flotando al costado ---------- */
+#botellaMar{position:fixed;right:4px;top:40%;z-index:36;width:126px;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;filter:drop-shadow(0 4px 6px rgba(0,0,0,.45))}
+#botellaMar svg{width:120px;height:89px;overflow:visible;animation:flota 2.6s ease-in-out infinite}
+#botellaMar::before{content:"";position:absolute;left:50%;top:34px;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;border:3px solid var(--paja);animation:aro 1.8s ease-out infinite;pointer-events:none}
+@keyframes aro{0%{transform:scale(.5);opacity:.9}100%{transform:scale(1.5);opacity:0}}
+#botellaMar .olas{animation:olas 2.6s ease-in-out infinite}
+#botellaMar .papel{max-width:150px;background:#fff8e6;color:var(--marino);border:2px solid var(--marino);border-radius:8px;font-size:11.5px;font-weight:800;line-height:1.15;padding:3px 7px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-right:4px}
+#botellaMar .cuantas{position:absolute;top:2px;right:6px;min-width:20px;height:20px;border-radius:10px;background:var(--rojo);color:#fff;border:2px solid #fff;font-size:11px;font-weight:800;display:grid;place-items:center;padding:0 4px}
+#botellaMar.llega{animation:llegaB .9s cubic-bezier(.2,1.3,.4,1) both}
+@keyframes flota{0%,100%{transform:translateY(0) rotate(-14deg)}50%{transform:translateY(-7px) rotate(-6deg)}}
+@keyframes olas{0%,100%{transform:translateX(0)}50%{transform:translateX(-5px)}}
+@keyframes llegaB{0%{transform:translateX(130px) rotate(30deg);opacity:0}100%{transform:none;opacity:1}}
+
+/* ---------- portada: los dos modos de un jugador ---------- */
+.modos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#portada .btn.modo{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:4px;min-height:70px;padding:8px 10px;background:linear-gradient(160deg,#ffffff,#d9ecff);color:var(--marino);text-shadow:none;font-family:var(--dela);font-weight:400;font-size:15px}
+#portada .btn.modo svg.i{stroke:var(--naranja)}
+#portada .btn.modo small{color:var(--suave);font-weight:800}
+#portada .btn.modo.hecho{background:linear-gradient(160deg,#fff7d6,#ffe08a)}
+.flota .cuenta{font-family:var(--dela);font-size:12px;color:#fff;line-height:11px}
+
+/* ---------- campaña y parte (modales) ---------- */
+.capN{padding:0 30px;text-align:center;font-weight:800;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--naranja);margin:0 0 2px}
+.capitulos{display:flex;flex-direction:column;gap:8px}
+.capitulo{display:flex;align-items:center;gap:10px;border:2.5px solid var(--marino);background:#f4f8ff;border-radius:10px;padding:8px 10px;cursor:pointer;text-align:left;color:var(--marino);box-shadow:0 3px 0 var(--marino)}
+.capitulo:active{transform:translateY(2px);box-shadow:0 1px 0 var(--marino)}
+.capitulo .num{width:38px;height:38px;flex:none;display:grid;place-items:center;font-family:var(--dela);font-size:18px;color:#fff;background:linear-gradient(var(--agua),#1272b8);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.capitulo .tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.capitulo .tx b{font-family:var(--dela);font-weight:400;font-size:15px}
+.capitulo .tx small{font-size:12px;color:var(--suave);font-weight:800}
+.capitulo.cerrado{opacity:.55;box-shadow:none;cursor:default}
+.capitulo .candado{font-size:18px}
+.estrellas{display:inline-flex;gap:1px;flex:none}
+.estrellas i{font-style:normal;color:#c9d6e6;font-size:18px;line-height:1;-webkit-text-stroke:1px var(--marino)}
+.estrellas i.on{color:var(--paja)}
+.estrellasGrandes{display:flex;justify-content:center;margin:2px 0 4px}
+.estrellasGrandes .estrellas i{font-size:46px;-webkit-text-stroke:2px var(--marino);animation:onoGolpe .5s cubic-bezier(.2,1.8,.4,1) both}
+.estrellasGrandes .estrellas i:nth-child(2){animation-delay:.25s;transform:translateY(-8px)}
+.estrellasGrandes .estrellas i:nth-child(3){animation-delay:.5s}
+.dialogo{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.linea{display:flex;gap:9px;align-items:flex-start;animation:dice .4s ease-out both}
+.linea img{width:54px;height:54px;flex:none;object-fit:cover;object-position:50% 14%;border:2.5px solid var(--marino);border-radius:50%;background:#dff2ff}
+.linea.r img{background:#ffe1d8}
+.linea > div{flex:1;background:#eef6ff;border:2px solid #c9d6e6;border-radius:4px 12px 12px 12px;padding:6px 10px;font-size:14px;line-height:1.3}
+.linea.r > div{background:#fff1ec;border-color:#f2c6b8}
+.linea b{display:block;font-family:var(--dela);font-weight:400;font-size:11.5px;color:var(--azul)}
+.linea.r b{color:var(--rojo)}
+.regla,.historia{display:grid;gap:2px;background:#fff7d6;border:2px dashed var(--naranja);border-radius:10px;padding:8px 11px;font-size:14px;line-height:1.3;margin-bottom:10px}
+.regla b,.historia b{font-family:var(--dela);font-weight:400;font-size:12px;color:var(--naranja);text-transform:uppercase;letter-spacing:.04em}
+.regla b + span + b{margin-top:5px}
+.historia{background:#f2ecdf;border-color:#a8865a}
+.historia b{color:#7a5630}
+.metas{display:grid;gap:4px;font-size:13px;font-weight:800;color:var(--suave);margin-bottom:8px}
+.metas span{display:flex;align-items:center;gap:8px}
+.metas .estrellas{width:58px}.metas .estrellas i{font-size:14px}.metas .estrellas i:not(.on){display:none}
+.metas span.logro{color:var(--marino)}
+.rango{text-align:center;font-size:13px;font-weight:800;color:var(--suave);margin:0 0 10px}
+.parteNum{display:flex;align-items:center;justify-content:center;gap:14px;margin:8px 0 10px}
+.parteNum img{width:78px;height:78px;object-fit:cover;object-position:50% 14%;border:3px solid var(--marino);border-radius:50%;background:#dff2ff}
+.parteNum b{display:block;font-family:var(--dela);font-weight:400;font-size:54px;line-height:1;color:var(--naranja);-webkit-text-stroke:2px var(--marino);text-shadow:3px 3px 0 var(--marino)}
+.parteNum span{font-size:13px;font-weight:800;color:var(--suave);line-height:1.2}
+.tira{display:flex;flex-wrap:wrap;gap:2px;justify-content:center;margin-bottom:10px;max-width:250px;margin-inline:auto}
+.tira i{font-style:normal;font-size:17px;line-height:1.2;width:22px;text-align:center}
+.cifras{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:12px;text-align:center}
+.cifras span{font-size:11px;font-weight:800;color:var(--suave);display:flex;flex-direction:column}
+.cifras b{font-family:var(--dela);font-weight:400;font-size:22px;color:var(--marino)}
+.vuelve{text-align:center;font-size:13px;font-weight:800;color:var(--suave);margin:10px 0 0}
+
 #cargando{position:fixed;inset:0;z-index:60;background:var(--marino) url(arte/portada.webp) center/cover;display:grid;place-items:end center;padding-bottom:18vh;font-weight:800;color:#fff;font-size:17px;text-shadow:0 2px 8px #000;transition:opacity .6s}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
 </style>
@@ -339,7 +411,20 @@ body.pelicula #arriba,body.pelicula #abajo,body.pelicula #avisos{opacity:0;point
   </div>
 </div>
 
-<div id="cine"><div class="barra s"></div><div class="barra i"></div></div>
+<div id="cine"><div class="barra s"></div><div class="barra i"></div><button id="saltar" hidden>Saltar ⏭</button></div>
+<button id="botellaMar" hidden aria-label="Llegó un mensaje en botella">
+  <svg viewBox="0 0 86 64" aria-hidden="true">
+    <g class="olas"><path d="M-6 50c8-6 14-6 22 0s14 6 22 0 14-6 22 0 14 6 22 0 6-3 10-1" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M-2 58c8-5 14-5 22 0s14 5 22 0 14-5 22 0 14 5 22 0" fill="none" stroke="#9fe7ff" stroke-width="2.5" stroke-linecap="round"/></g>
+    <g transform="translate(43 30)">
+      <path d="M-28 -13h30c7 0 10 5 14 8h9v10h-9c-4 3-7 8-14 8h-30a9 13 0 0 1 0-26z" fill="#bfe9d6" fill-opacity=".6" stroke="#0f2a52" stroke-width="3" stroke-linejoin="round"/>
+      <rect x="25" y="-6" width="9" height="12" rx="2.5" fill="#c98a4b" stroke="#0f2a52" stroke-width="2.5"/>
+      <g transform="rotate(-4)"><rect x="-26" y="-6.5" width="30" height="13" rx="3" fill="#fff3cf" stroke="#a8865a" stroke-width="2"/>
+      <path d="M-21 -2h20M-21 2.5h14" stroke="#a8865a" stroke-width="1.6" stroke-linecap="round"/><path d="M-6 6.5l3 4 3-4" fill="#e8312a"/></g>
+      <path d="M-26 -9c6-1.5 14-1.5 24-1" stroke="#fff" stroke-width="2.5" stroke-linecap="round" fill="none" opacity=".9"/>
+    </g>
+  </svg>
+  <span class="papel"></span><span class="cuantas" hidden></span>
+</button>
 <div id="final" hidden></div>
 <div id="cargando">Preparando el río…</div>
 

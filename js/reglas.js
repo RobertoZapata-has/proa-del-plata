@@ -65,6 +65,8 @@ export const ROLES = [
   { id: 'falucho',  largo: 2, poder: 'mina' },
 ];
 export const rol = id => ROLES.find(r => r.id === id);
+// qué barcos lleva cada bando (en la campaña algunas escuadras van incompletas)
+export const rolesDe = (cfg, q) => (cfg && cfg.roles && cfg.roles[q]) || ROLES.map(r => r.id);
 export const BANDOS = {
   h: { id: 'p', nombre: 'Patriotas', jefe: 'Brown' },
   g: { id: 'r', nombre: 'Realistas', jefe: 'Romarate' },
@@ -89,7 +91,7 @@ export function celdasDe(b) {
 }
 
 // Revisa una flota completa. Devuelve { ok, malos: Set de índices con problema, motivo }
-export function validarFlota(mapa, flota) {
+export function validarFlota(mapa, flota, cuantos = ROLES.length) {
   const malos = new Set(); let motivo = '';
   const ocup = {};
   flota.forEach((b, i) => {
@@ -111,7 +113,7 @@ export function validarFlota(mapa, flota) {
       const j = ocup[k]; if (j !== undefined && j !== i) { malos.add(i); malos.add(j); motivo = motivo || 'Los barcos no se pueden tocar'; }
     }
   });
-  return { ok: malos.size === 0 && flota.length === ROLES.length, malos, motivo };
+  return { ok: malos.size === 0 && flota.length === cuantos, malos, motivo };
 }
 
 export function rngDesde(seed) {
@@ -119,11 +121,12 @@ export function rngDesde(seed) {
   return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 
-export function flotaAlAzar(mapa, rng = Math.random) {
+export function flotaAlAzar(mapa, rng = Math.random, roles = null) {
+  const lista = roles ? ROLES.filter(R => roles.includes(R.id)) : ROLES;
   for (let intento = 0; intento < 400; intento++) {
     const flota = [];
     let ok = true;
-    for (const R of ROLES) {
+    for (const R of lista) {
       let puesto = false;
       for (let k = 0; k < 200 && !puesto; k++) {
         const h = rng() < .5;
@@ -227,6 +230,10 @@ function aplicarPropia(mia, ev) {
 export function reconstruir(cfg, yo, miFlota, log) {
   const rival = otro(yo);
   const mia = { barcos: flotaViva(miFlota || []), mina: null, minaPuesta: false, minaExploto: false };
+  // daño de arranque (campaña: "la Hércules encalló")
+  const d0 = cfg.danio && cfg.danio[yo];
+  if (d0) for (const b of mia.barcos) for (const s of d0[b.rol] || []) if (s < b.danio.length) b.danio[s] = true;
+  const jugadas = { h: 0, g: 0 }; let finPor = null;
   const vista = Array.from({ length: N }, () => Array.from({ length: N }, () => ({ e: '?', t: -1 })));
   const recibidos = Array.from({ length: N }, () => Array.from({ length: N }, () => ({ e: '?', t: -1 })));
   const maniobrasRival = [], hundidosRival = [], sondeos = [], bengalas = [], rivalSondeos = [], rivalBengalas = [];
@@ -263,7 +270,7 @@ export function reconstruir(cfg, yo, miFlota, log) {
         }
       }
       if (ev.mina) salto[ev.by]++;
-      if (ev.fin) fin = ev.by;
+      if (ev.fin && !fin) { fin = ev.by; finPor = 'hundidos'; }
     } else if (ev.k === 'bengala') {
       if (ev.by === yo) {
         bengalas.push({ r: ev.r, c: ev.c, vistos: ev.vistos, t: ev.n });
@@ -283,7 +290,12 @@ export function reconstruir(cfg, yo, miFlota, log) {
       else { maniobrasRival.push({ t: ev.n, humo: ev.humo || [] }); for (const [r, c] of ev.humo || []) if (vista[r][c].e === 'impacto') vista[r][c] = { e: 'humo', t: ev.n }; }
       if (ev.by === yo) for (const [r, c] of ev.humo || []) if (recibidos[r][c].e === 'impacto') recibidos[r][c] = { e: 'humo', t: ev.n };
     }
+    jugadas[ev.by]++;
+    // objetivos de la campaña: resistir N turnos del enemigo, o ganar antes de N turnos propios
+    if (!fin && cfg.resistir && jugadas.g >= cfg.resistir) { fin = 'h'; finPor = 'resistir'; }
+    if (!fin && cfg.limite && jugadas.h >= cfg.limite) { fin = 'g'; finPor = 'limite'; }
     // turno siguiente
+    if (cfg.solo && !fin) { turno = ev.by; continue; }
     if (!fin) {
       let sig = otro(ev.by);
       if (salto[sig] > 0) { salto[sig]--; sig = ev.by; }
@@ -296,13 +308,14 @@ export function reconstruir(cfg, yo, miFlota, log) {
   const mios = {};
   for (const R of ROLES) {
     const b = mia.barcos.find(x => x.rol === R.id);
-    mios[R.poder] = !!b && !b.hundido && !usados[yo][R.poder];
+    mios[R.poder] = cfg.poderes ? cfg.poderes.includes(R.poder) && !usados[yo][R.poder] : !!b && !b.hundido && !usados[yo][R.poder];
   }
   const rivalHund = new Set(hundidosRival.map(h => h.rol));
+  const rolesRival = rolesDe(cfg, rival);
   const delRival = {};
-  for (const R of ROLES) delRival[R.poder] = !rivalHund.has(R.id) && !usados[rival][R.poder];
+  for (const R of ROLES) delRival[R.poder] = rolesRival.includes(R.id) && !rivalHund.has(R.id) && !usados[rival][R.poder];
 
-  return { yo, rival, turno, fin, mia, vista, recibidos, maniobrasRival, hundidosRival, sondeos, bengalas, rivalSondeos, rivalBengalas, usados, poderes: mios, poderesRival: delRival, stats, n: log.length };
+  return { yo, rival, turno, fin, finPor, jugadas, mia, vista, recibidos, maniobrasRival, hundidosRival, rolesRival, sondeos, bengalas, rivalSondeos, rivalBengalas, usados, poderes: mios, poderesRival: delRival, stats, n: log.length };
 }
 
 // ¿Puedo apuntar acá? (para el tiro simple)

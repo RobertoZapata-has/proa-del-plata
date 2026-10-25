@@ -6,6 +6,7 @@ import { cargarModelos } from './barcos.js';
 import { Sonido } from './sonido.js';
 import { crearRed, nuevaSala, extraLink } from './red.js';
 import { vineta, precargar, PERSONAJES } from './vigias.js';
+import { CAPITULOS, EPILOGO, capitulo, estrellasDe, textoEstrellas } from './campana.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -51,20 +52,22 @@ let CAPITAN = false;
 const S = {
   modo: null, yo: 'h', cfg: null, flota: [], log: [], est: null,
   fase: 'portada', listo: false, rivalListo: false,
-  nivel: A.nivel, flotaCpu: null,
+  nivel: A.nivel, flotaCpu: null, tipo: null, mision: null, fecha: null, saltar: false,
   sala: null, red: null, pend: null, rivalFlota: null, chat: [], chatNuevo: false, conectado: false,
   poder: null, orient: true, mira: null, sel: null, dir: 1,
   ocupado: false, vista: 'mio',
 };
 window.__S = S;
 const rival = () => R.otro(S.yo);
-const nombreRival = () => S.modo === 'cpu' ? 'Romarate' : 'tu amigo';
-const NombreRival = () => S.modo === 'cpu' ? 'Romarate' : 'Tu amigo';
+const rivalCpu = () => (S.tipo === 'mision' && capitulo(S.mision)?.rival) || 'Romarate';
+const nombreRival = () => S.modo === 'cpu' ? rivalCpu() : 'tu amigo';
+const NombreRival = () => S.modo === 'cpu' ? rivalCpu() : 'Tu amigo';
+const clavePartida = t => t === 'parte' ? 'pdp-parte' : t === 'mision' ? 'pdp-mision' : 'pdp-cpu';
 
 function estado() { S.est = R.reconstruir(S.cfg, S.yo, S.flota, S.log); return S.est; }
 
 function guardar() {
-  if (S.modo === 'cpu') escribir('pdp-cpu', { cfg: S.cfg, flota: S.flota, flotaCpu: S.flotaCpu, log: S.log, nivel: S.nivel, listo: S.listo });
+  if (S.modo === 'cpu') escribir(clavePartida(S.tipo), { cfg: S.cfg, flota: S.flota, flotaCpu: S.flotaCpu, log: S.log, nivel: S.nivel, listo: S.listo, tipo: S.tipo, mision: S.mision, fecha: S.fecha });
   if (S.modo === 'online' && S.sala) {
     escribir('pdp-sala-' + S.sala, { yo: S.yo, cfg: S.cfg, flota: S.flota, log: S.log, listo: S.listo, rivalListo: S.rivalListo, pend: S.pend, rivalFlota: S.rivalFlota, chat: S.chat.slice(-60), tokInv: S.tokInv || null, ts: Date.now() });
     escribir('pdp-ultima', { sala: S.sala, yo: S.yo, fin: !!(S.est && S.est.fin), ts: Date.now() });
@@ -96,13 +99,17 @@ function pintarFlotas() {
   const yoB = bandoDe(S.yo), elB = bandoDe(rival());
   $('flotaYo').className = 'flota ' + yoB; $('flotaEl').className = 'flota ' + elB;
   $('flotaYoN').textContent = yoB === 'p' ? 'Patriotas' : 'Realistas';
-  $('flotaElN').textContent = S.modo === 'cpu' ? 'Romarate' : (elB === 'p' ? 'Patriotas' : 'Realistas');
+  $('flotaElN').textContent = S.tipo === 'parte' ? 'Realistas' : S.modo === 'cpu' ? rivalCpu() : (elB === 'p' ? 'Patriotas' : 'Realistas');
   // cada barco con sus casillas: amarillas las tocadas (solo las mías se saben), tachado si está hundido
   const pip = (rolId, hundida, danio) => `<span class="nave${hundida ? ' hundida' : ''}" title="${rolId}">${Array.from({ length: R.rol(rolId).largo }, (_, k) => `<i${danio && danio[k] && !hundida ? ' class="t"' : ''}></i>`).join('')}</span>`;
-  const mios = R.ROLES.map(Ro => { const b = est && est.mia.barcos.find(x => x.rol === Ro.id); return pip(Ro.id, b && b.hundido, b && b.danio); }).join('');
+  const misRoles = R.rolesDe(S.cfg, S.yo), susRoles = R.rolesDe(S.cfg, rival());
+  const mios = misRoles.map(id => { const b = est && est.mia.barcos.find(x => x.rol === id); return pip(id, b && b.hundido, b && b.danio); }).join('');
   const hund = new Set(est ? est.hundidosRival.map(h => h.rol) : []);
-  const suyos = R.ROLES.map(Ro => pip(Ro.id, hund.has(Ro.id))).join('');
-  $('flotaYo').querySelector('.pips').innerHTML = mios;
+  const suyos = susRoles.map(id => pip(id, hund.has(id))).join('');
+  if (S.tipo === 'parte') { // no hay flota propia: el contador de turnos
+    $('flotaYoN').textContent = 'Parte del día';
+    $('flotaYo').querySelector('.pips').innerHTML = `<span class="cuenta">${est ? est.jugadas.h : 0} turno${est && est.jugadas.h === 1 ? '' : 's'}</span>`;
+  } else $('flotaYo').querySelector('.pips').innerHTML = mios;
   $('flotaEl').querySelector('.pips').innerHTML = suyos;
 }
 
@@ -117,7 +124,7 @@ function pintarTabla() {
   if (S.fase === 'conectando') {
     h = `<div class="espera">${OLA_SVG}<span>Conectando con tu amigo…</span></div><div class="botones" style="margin-top:8px"><button class="btn chico" data-act="abandonar"><span>Salir</span></button></div>`;
   } else if (S.fase === 'armado') {
-    const v = R.validarFlota(R.mapaPorId(S.cfg.mapa), S.flota);
+    const v = R.validarFlota(R.mapaPorId(S.cfg.mapa), S.flota, R.rolesDe(S.cfg, S.yo).length);
     h = `<h3>Acomodá tu escuadra <small>${bandoDe(S.yo) === 'p' ? 'Patriotas · Brown' : 'Realistas · Romarate'}</small></h3>
     <div id="msjAbajo">${v.ok ? 'Tocá un barco y arrastralo. Tocalo de nuevo para girarlo.' : `<b>${v.motivo}.</b>`}</div>
     <div class="fichas">${S.flota.map((b, i) => `<button class="ficha barco${S.sel === i ? ' sel' : ''}${v.malos.has(i) ? ' mal' : ''}" data-act="elegir" data-i="${i}">
@@ -132,6 +139,7 @@ function pintarTabla() {
     if (est.turno === S.yo && !S.ocupado) {
       const fichas = [`<button class="ficha${!S.poder ? ' sel' : ''}" data-act="poder" data-p=""><span class="hx">${icono('tiro')}</span><span class="n">Tiro</span></button>`];
       for (const Ro of R.ROLES) {
+        if (S.cfg.poderes ? !S.cfg.poderes.includes(Ro.poder) : !R.rolesDe(S.cfg, S.yo).includes(Ro.id)) continue;
         const P = R.PODERES[Ro.poder], b = est.mia.barcos.find(x => x.rol === Ro.id);
         const ok = est.poderes[Ro.poder], tag = b && b.hundido ? 'hundido' : est.usados[S.yo][Ro.poder] ? 'usado' : '';
         fichas.push(`<button class="ficha${S.poder === Ro.poder ? ' sel' : ''}" data-act="poder" data-p="${Ro.poder}" ${ok ? '' : 'disabled'}>${tag ? `<span class="tag">${tag}</span>` : ''}<span class="hx">${icono(Ro.poder)}</span><span class="n">${P.nombre}</span></button>`);
@@ -144,17 +152,19 @@ function pintarTabla() {
       const girar = S.poder === 'andanada' || S.poder === 'sondeo';
       h = `<div id="msjAbajo">${ayudaPoder()}</div><div class="fichas">${fichas.join('')}</div>
       <div class="botones">${S.poder === 'maniobra' && S.sel !== null ? `<button class="btn chico" data-act="dir" data-d="-1" ${R.maniobraLegal(S.cfg, est.mia, S.sel, -1) ? '' : 'disabled'}>◀ Atrás</button><button class="btn chico" data-act="dir" data-d="1" ${R.maniobraLegal(S.cfg, est.mia, S.sel, 1) ? '' : 'disabled'}>Adelante ▶</button>` :
-        `<button class="btn chico" data-act="vista">${icono('ojo')} ${S.vista === 'mio' ? 'Enemigo' : 'Mi flota'}</button>`}
+        (S.tipo === 'parte' ? '' : `<button class="btn chico" data-act="vista">${icono('ojo')} ${S.vista === 'mio' ? 'Enemigo' : 'Mi flota'}</button>`)}
         ${girar ? `<button class="btn chico" data-act="orient">${icono('girar')}</button>` : ''}
         <button class="btn fuego" data-act="fuego" ${ok ? '' : 'disabled'}>${S.poder ? icono(S.poder === 'maniobra' ? 'maniobra' : S.poder) : icono('fuego')} ${texto}</button></div>`;
     } else if (est.turno === rival() && !S.ocupado) {
-      h = `<div class="espera">${OLA_SVG}<span>${S.modo === 'cpu' ? 'Romarate prepara los cañones…' : (S.conectado ? 'Turno de tu amigo…' : 'Tu amigo se desconectó. Lo esperamos…')}</span></div>
+      h = `<div class="espera">${OLA_SVG}<span>${S.modo === 'cpu' ? rivalCpu() + ' prepara los cañones…' : (S.conectado ? 'Turno de tu amigo…' : 'Tu amigo se desconectó. Lo esperamos…')}</span></div>
       <div class="botones" style="margin-top:8px">${S.modo === 'online' && !S.conectado ? `<button class="btn chico" data-act="abandonar"><span>Abandonar</span></button>` : ''}<button class="btn" data-act="vista">${icono('ojo')} ${S.vista === 'mio' ? 'Ver aguas enemigas' : 'Ver mi flota'}</button></div>`;
     } else {
       h = `<div class="espera">${OLA_SVG}<span>${S.pend ? 'Disparando…' : '¡Fuego!'}</span></div>`;
     }
   } else if (S.fase === 'fin') {
-    h = `<div class="botones"><button class="btn fuego" data-act="revancha">${icono('fuego')} Revancha</button><button class="btn" data-act="resultado">Resultado</button>${CAPITAN ? `<button class="btn" data-act="inicio">Inicio</button>` : `<button class="btn" data-act="abandonar">Salir</button>`}</div>`;
+    if (S.tipo === 'parte') h = `<div class="botones"><button class="btn fuego" data-act="resultado">Resultado</button><button class="btn" data-act="inicio">Inicio</button></div>`;
+    else if (S.tipo === 'mision') h = `<div class="botones"><button class="btn fuego" data-act="resultado">Resultado</button><button class="btn" data-act="campana">Campaña</button></div>`;
+    else h = `<div class="botones"><button class="btn fuego" data-act="revancha">${icono('fuego')} Revancha</button><button class="btn" data-act="resultado">Resultado</button>${CAPITAN ? `<button class="btn" data-act="inicio">Inicio</button>` : `<button class="btn" data-act="abandonar">Salir</button>`}</div>`;
   }
   t.innerHTML = h;
   requestAnimationFrame(ajustarMargenes);
@@ -232,7 +242,7 @@ function sincronizar(restaurando = false) {
   const fuegos = [];
   est.mia.barcos.forEach((b, i) => {
     if (b.hundido) { const cs = R.celdasDe(b); fuegos.push({ clave: 'mh' + i, tab: 'mio', r: cs[Math.floor(cs.length / 2)][0], c: cs[Math.floor(cs.length / 2)][1], tipo: 'humo', y: .1 }); esc.ponerRestos('mio:' + b.rol, 'mio', b); return; }
-    R.celdasDe(b).forEach(([r, c], s) => { if (b.danio[s]) fuegos.push({ clave: `m${i}-${s}`, tab: 'mio', r, c, tipo: 'fuego', y: .38 }); });
+    R.celdasDe(b).forEach(([r, c], s) => { if (b.danio[s] && S.fase !== 'armado') fuegos.push({ clave: `m${i}-${s}`, tab: 'mio', r, c, tipo: 'fuego', y: .38 }); });
   });
   for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) if (est.vista[r][c].e === 'impacto') fuegos.push({ clave: `r${r},${c}`, tab: 'rival', r, c, tipo: 'fuego', y: .1 });
   for (const h of est.hundidosRival) { const cs = R.celdasDe(h), m = cs[Math.floor(cs.length / 2)]; fuegos.push({ clave: 'rh' + h.rol, tab: 'rival', r: m[0], c: m[1], tipo: 'humo', y: .1 }); esc.ponerRestos('rival:' + h.rol, 'rival', h); }
@@ -250,7 +260,7 @@ function prepararTablero() {
   esc.ponerMapa(R.mapaPorId(S.cfg.mapa));
   esc.limpiarMarcas(); esc.quitarRestos(); esc.limpiarRival(); esc.ponerFuegos([]);
   $('arriba').hidden = false; $('abajo').hidden = false; $('portada').hidden = true;
-  $('bChat').hidden = S.modo !== 'online';
+  $('bChat').hidden = S.modo !== 'online'; if (S.modo !== 'online') $('botellaMar').hidden = true;
   margenesPrev = [0, 0];
 }
 
@@ -284,7 +294,7 @@ function pintarPortada() {
   const sala0 = params.get('sala');
   if (!CAPITAN && !sala0) return pintarProximo();
   S.fase = 'portada';
-  $('arriba').hidden = true; $('abajo').hidden = true; $('portada').hidden = false; $('chat').hidden = true;
+  $('arriba').hidden = true; $('abajo').hidden = true; $('portada').hidden = false; $('chat').hidden = true; $('botellaMar').hidden = true;
   esc.resaltar('rival', []); esc.resaltar('mio', []);
   esc.setNoche(A.noche); esc.ponerMapa(R.MAPAS[1]); esc.limpiarMarcas(); esc.quitarRestos(); esc.limpiarRival(); esc.ponerFuegos([]); esc.flota([], 'p'); esc.ponerMina(null);
   esc.portada(true); esc.dormir(true); // la portada es una ilustración: el río 3D descansa
@@ -300,7 +310,15 @@ function pintarPortada() {
     h += `<button class="btn fuego" data-p="volverSala">${icono('ancla')} <span class="tx">Volver a la batalla<small>Sala ${sala}</small></span></button>`;
   }
   if (!CAPITAN) { $('menuPortada').innerHTML = h; return; } // el invitado solo ve su batalla
-  h += `<button class="btn ${sala ? '' : 'fuego'}" data-p="online">${icono('botella')} <span class="tx">Jugar con un amigo<small>Le mandás un link por WhatsApp</small></span></button>
+  const parte = parteDeHoy(), histP = historialParte();
+  const parteHecha = parte && R.reconstruir(parte.cfg, 'h', [], parte.log).fin;
+  const prog = progresoCampana(), totE = CAPITULOS.reduce((a, c) => a + (prog.estrellas[c.id] || 0), 0);
+  const mis = leer('pdp-mision'); const misViva = mis && mis.cfg && capitulo(mis.mision) && !R.reconstruir(mis.cfg, 'h', mis.flota, mis.log).fin;
+  h += `<div class="modos">
+      <button class="btn modo${parteHecha ? ' hecho' : ''}" data-p="parte">${icono('ancla')}<span class="tx">Parte del día<small>${parteHecha ? `Cumplido en ${R.reconstruir(parte.cfg, 'h', [], parte.log).jugadas.h} turnos · mañana hay otro` : parte ? 'Seguí donde quedaste' : 'Un río nuevo cada día'}${histP.racha > 1 && histP.ultima && (histP.ultima === hoy() || histP.ultima === ayer(hoy())) ? ` · 🔥 ${histP.racha}` : ''}</small></span></button>
+      <button class="btn modo" data-p="campana">${icono('bengala')}<span class="tx">Campaña 1814<small>${misViva ? `Seguí: ${capitulo(mis.mision).titulo}` : `${totE}/${CAPITULOS.length * 3} ★ · la historia de Brown`}</small></span></button>
+    </div>
+    <button class="btn ${sala ? '' : 'fuego'}" data-p="online">${icono('botella')} <span class="tx">Jugar con un amigo<small>Le mandás un link por WhatsApp</small></span></button>
     <button class="btn azul" data-p="cpu">${icono('fuego')} <span class="tx">Contra la compu<small>Romarate te espera en el río</small></span></button>`;
   if (cpuViva) h += `<button class="btn" data-p="seguirCpu">${icono('ancla')} <span class="tx">Seguir la partida con Romarate</span></button>`;
   if (!sala && ult && ult.sala && !ult.fin && leer('pdp-sala-' + ult.sala)) h += `<div class="fila-volver"><button class="btn" data-p="ultima" data-s="${ult.sala}">${icono('ancla')} <span class="tx">Volver a la partida online<small>Sala ${ult.sala}</small></span></button><button class="btn chico" data-p="descartar" data-s="${ult.sala}" aria-label="Descartar esa partida"><span>✕</span></button></div>`;
@@ -318,6 +336,8 @@ $('menuPortada').addEventListener('click', e => {
   if (p === 'instalar' && instalar) { instalar.prompt(); instalar = null; pintarPortada(); }
   if (p === 'cpu' && CAPITAN) elegirNivel();
   if (p === 'seguirCpu') reanudarCpu();
+  if (p === 'parte' && CAPITAN) empezarParte();
+  if (p === 'campana' && CAPITAN) { const g = leer('pdp-mision'); if (g && g.cfg && capitulo(g.mision) && !R.reconstruir(g.cfg, 'h', g.flota, g.log).fin) reanudarCpu('mision'); else mostrarCampana(); }
   if (p === 'online') crearSalaOnline();
   if (p === 'entrar') entrarComoInvitado(params.get('sala'));
   if (p === 'volverSala') reanudarSala(params.get('sala'));
@@ -351,13 +371,19 @@ $('modal').addEventListener('click', e => {
   if (m === 'calidad') { A.calidad = b.dataset.c; guardarAjustes(); esc.setCalidad(A.calidad); menu(); }
   if (m === 'reglas') mostrarReglas();
   if (m === 'inicio') { $('modal').hidden = true; irAlInicio(); }
-  if (m === 'abandonar') { $('modal').hidden = true; if (S.modo === 'cpu') borrar('pdp-cpu'); irAlInicio(); }
+  if (m === 'abandonar') { $('modal').hidden = true; if (S.modo === 'cpu') borrar(clavePartida(S.tipo)); irAlInicio(); }
   if (m === 'abandonarOnline') confirmarAbandono();
   if (m === 'abandonarSi') { $('modal').hidden = true; if (S.cfg) enviar({ t: 'abandono', gid: S.cfg.gid }); const sala = S.sala; setTimeout(() => { abandonarSala(sala); irAlInicio(); }, 300); }
   if (m === 'salir') { $('modal').hidden = true; abandonarSala(S.sala); irAlInicio(); }
   if (m === 'invitar') mostrarInvitacion();
   if (m === 'revancha') { $('modal').hidden = true; pedirRevancha(); }
+  if (m === 'reintentar') { $('modal').hidden = true; nuevaMision(S.mision); }
   if (m === 'ver') cerrarModal();
+  if (m === 'campana') mostrarCampana();
+  if (m === 'capitulo') mostrarIntro(b.dataset.id);
+  if (m === 'zarparMision') { $('modal').hidden = true; nuevaMision(b.dataset.id); }
+  if (m === 'epilogo') mostrarEpilogo();
+  if (m === 'parteCompartir') compartirParte(b.dataset.via);
 });
 
 function confirmarAbandono() {
@@ -395,7 +421,8 @@ function menu() {
       <div class="opciones" style="margin-top:5px">${[['auto', 'Auto'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']].map(([k, n]) => `<button class="${q === k ? 'sel' : ''}" data-m="calidad" data-c="${k}">${n}</button>`).join('')}</div></div>
       ${S.modo === 'online' && S.yo === 'h' ? `<button class="btn azul" data-m="invitar">${icono('botella')} Volver a mandar el link</button>` : ''}
       <button class="btn" data-m="reglas">Cómo se juega</button>
-      ${S.modo === 'cpu' && S.fase !== 'fin' ? `<button class="btn" data-m="abandonar">Abandonar esta partida</button>` : ''}
+      ${S.modo === 'cpu' && S.tipo !== 'parte' && S.fase !== 'fin' ? `<button class="btn" data-m="abandonar">${S.tipo === 'mision' ? 'Abandonar el capítulo' : 'Abandonar esta partida'}</button>` : ''}
+      ${S.tipo === 'mision' ? `<button class="btn" data-m="campana">Ver la campaña</button>` : ''}
       ${S.modo === 'online' ? `<button class="btn" data-m="abandonarOnline">Abandonar la batalla</button>` : ''}
       ${CAPITAN ? `<button class="btn" data-m="inicio">Volver a la portada</button>` : ''}
     </div>`);
@@ -414,7 +441,7 @@ function mostrarInvitacion() {
 function irAlInicio() {
   $('modal').hidden = true;
   if (S.red) { S.red.cerrar(); S.red = null; }
-  S.modo = null; S.cfg = null; S.est = null; S.log = []; S.ocupado = false;
+  S.modo = null; S.tipo = null; S.mision = null; S.cfg = null; S.est = null; S.log = []; S.ocupado = false;
   history.replaceState(null, '', location.pathname);
   params.delete('sala');
   pintarPortada();
@@ -435,7 +462,7 @@ function empezarArmado() {
   actualizarTodo();
 }
 function pintarArmado() {
-  const v = R.validarFlota(R.mapaPorId(S.cfg.mapa), S.flota);
+  const v = R.validarFlota(R.mapaPorId(S.cfg.mapa), S.flota, R.rolesDe(S.cfg, S.yo).length);
   const lista = [];
   S.flota.forEach((b, i) => { for (const [r, c] of R.celdasDe(b)) if (R.dentro(r, c)) { if (v.malos.has(i)) lista.push({ r, c, tipo: 'mal' }); else if (S.sel === i) lista.push({ r, c, tipo: 'sel' }); } });
   esc.resaltar('mio', lista);
@@ -463,7 +490,7 @@ function barcoEn(r, c) { return S.flota.findIndex(b => R.celdasDe(b).some(([a, d
 function empezarCombate(restaurando = false) {
   S.fase = 'combate';
   prepararTablero(); estado();
-  if (S.est.fin) { S.fase = 'fin'; }
+  if (S.est.fin) { S.fase = 'fin'; if (S.modo === 'cpu' && S.flotaCpu) S.rivalFlota = R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log).mia.barcos; }
   sincronizar(true);
   S.poder = null; S.mira = null; S.sel = null;
   S.vista = S.est.turno === S.yo ? 'rival' : 'mio';
@@ -481,10 +508,17 @@ function actualizarTodo() {
   else if (S.fase === 'espera') cartel('Flota lista', S.conectado ? 'Tu amigo está acomodando la suya…' : 'Esperando a tu amigo…', false);
   else if (S.fase === 'conectando') cartel('Proa del Plata', 'Conectando…', false);
   else if (S.fase === 'combate' && est) {
-    if (S.ocupado) cartel(est.turno === S.yo ? 'Tu turno' : (S.modo === 'cpu' ? 'Turno de Romarate' : 'Turno de tu amigo'), '…', est.turno === S.yo);
-    else if (est.turno === S.yo) cartel('Tu turno', S.poder ? R.PODERES[S.poder]?.nombre || 'Maniobra' : (S.cfg.noche ? 'Combate nocturno · ' : '') + 'Elegí dónde disparar', true);
-    else cartel(S.modo === 'cpu' ? 'Turno de Romarate' : 'Turno de tu amigo', S.cfg.noche ? 'Combate nocturno' : R.mapaPorId(S.cfg.mapa).nombre, false);
-  } else if (S.fase === 'fin' && est) cartel(est.fin === S.yo ? '¡Victoria!' : 'Derrota', est.fin === S.yo ? 'El río es tuyo' : `${NombreRival()} se quedó con el río`, est.fin === S.yo);
+    const cuenta = S.cfg.resistir ? ` · aguantá ${Math.max(0, S.cfg.resistir - est.jugadas.g)}` : S.cfg.limite ? ` · víveres ${Math.max(0, S.cfg.limite - est.jugadas.h)}` : S.tipo === 'parte' ? ` · ${est.jugadas.h + 1}` : '';
+    const suTurno = (S.modo === 'cpu' ? 'Turno de ' + rivalCpu() : 'Turno de tu amigo') + cuenta;
+    const deQuien = S.pend ? S.yo : S.log.length ? S.log[S.log.length - 1].by : est.turno; // mientras se anima, de quién fue la jugada
+    if (S.ocupado) cartel(deQuien === S.yo ? 'Tu turno' + cuenta : suTurno, '…', deQuien === S.yo);
+    else if (est.turno === S.yo) cartel('Tu turno' + cuenta, S.poder ? R.PODERES[S.poder]?.nombre || 'Maniobra' : (S.cfg.noche ? 'Combate nocturno · ' : '') + 'Elegí dónde disparar', true);
+    else cartel(suTurno, S.cfg.noche ? 'Combate nocturno' : R.mapaPorId(S.cfg.mapa).nombre, false);
+  } else if (S.fase === 'fin' && est) {
+    const gane = est.fin === S.yo;
+    const t = est.finPor === 'resistir' ? '¡Resististe!' : est.finPor === 'limite' ? 'Sin víveres' : S.tipo === 'parte' ? '¡Parte cumplido!' : gane ? '¡Victoria!' : 'Derrota';
+    cartel(t, gane ? 'El río es tuyo' : `${NombreRival()} se quedó con el río`, gane);
+  }
   pintarTabla(); pintarMira(); precargarFinal();
 }
 
@@ -562,7 +596,7 @@ $('tabla').addEventListener('click', e => {
   const a = b.dataset.act;
   if (a === 'elegir') { S.sel = +b.dataset.i; pintarTabla(); pintarArmado(); }
   if (a === 'girar' && S.sel !== null) { girarBarco(S.sel); pintarTabla(); pintarArmado(); }
-  if (a === 'azar') { S.flota = R.flotaAlAzar(R.mapaPorId(S.cfg.mapa)); esc.flota(S.flota.map(x => ({ ...x, hundido: false })), bandoDe(S.yo)); pintarTabla(); pintarArmado(); }
+  if (a === 'azar') { S.flota = R.flotaAlAzar(R.mapaPorId(S.cfg.mapa), Math.random, R.rolesDe(S.cfg, S.yo)); esc.flota(S.flota.map(x => ({ ...x, hundido: false })), bandoDe(S.yo)); pintarTabla(); pintarArmado(); }
   if (a === 'zarpar') zarpar();
   if (a === 'vista') { S.vista = S.vista === 'mio' ? 'rival' : 'mio'; esc.mirar(S.vista); if (S.poder === 'mina' || S.poder === 'maniobra') { S.poder = null; S.mira = null; S.sel = null; } actualizarTodo(); }
   if (a === 'poder') {
@@ -582,10 +616,11 @@ $('tabla').addEventListener('click', e => {
   if (a === 'resultado') mostrarFin();
   if (a === 'inicio') irAlInicio();
   if (a === 'abandonar') confirmarAbandono();
+  if (a === 'campana') mostrarCampana();
 });
 
 function zarpar() {
-  const v = R.validarFlota(R.mapaPorId(S.cfg.mapa), S.flota); if (!v.ok) return;
+  const v = R.validarFlota(R.mapaPorId(S.cfg.mapa), S.flota, R.rolesDe(S.cfg, S.yo).length); if (!v.ok) return;
   S.listo = true; S.sel = null; esc.resaltar('mio', []);
   guardar();
   if (S.modo === 'cpu') return empezarCombate();
@@ -694,7 +729,7 @@ async function animarEvento(ev, antes, est) {
     // hundimientos: como en una película
     for (const [k, h] of ev.hund.entries()) {
       const bandoH = mio ? elB : yoB;
-      if (est.fin && k === ev.hund.length - 1) { // el último barco de la flota: el corto animado
+      if (est.fin && est.finPor === 'hundidos' && k === ev.hund.length - 1) { // el último barco de la flota: el corto animado
         const v = await videoFinal(bandoH);
         if (v) {
           esc.hundir(tab, h, bandoH, {}); Sonido.hundido(); if (navigator.vibrate) try { navigator.vibrate([120, 60, 220]); } catch (e) {}
@@ -703,10 +738,13 @@ async function animarEvento(ev, antes, est) {
         }
       }
       document.body.classList.add('pelicula'); $('cine').classList.add('on');
-      await esc.hundir(tab, h, bandoH, { cine: true, alGolpe: () => { Sonido.hundido(); gotas(); if (navigator.vibrate) try { navigator.vibrate(mio ? [60] : [120, 60, 220]); } catch (e) {} } });
+      S.saltar = false; $('saltar').hidden = false;
+      await esc.hundir(tab, h, bandoH, { cine: true, alGolpe: () => { Sonido.hundido(); if (!S.saltar) gotas(); if (navigator.vibrate) try { navigator.vibrate(mio ? [60] : [120, 60, 220]); } catch (e) {} } });
+      $('saltar').hidden = true;
       $('cine').classList.remove('on'); document.body.classList.remove('pelicula');
-      vineta(bandoH, 'hundido', { lado: ladoDe(bandoH), ono: '¡HUNDIDO!', texto: null, dur: 2600 });
       aviso(mio ? `Hundiste la ${nombreBarco(rival(), h.rol)}` : `Te hundieron la ${nombreBarco(S.yo, h.rol)}`, mio ? 'oro' : 'rojo', 3200);
+      if (S.saltar) { S.saltar = false; continue; } // saltaron la película: sin la viñeta
+      vineta(bandoH, 'hundido', { lado: ladoDe(bandoH), ono: '¡HUNDIDO!', texto: null, dur: 2600 });
       await esperar(900);
     }
     if (ev.hund.length) await esc.volver(.8);
@@ -755,7 +793,7 @@ function videoFinal(bando) { // baja el video entero antes, así no se corta al 
 function precargarFinal() {
   const est = S.est; if (!est || S.fase !== 'combate') return;
   if (est.mia.barcos.filter(b => !b.hundido).length <= 1) videoFinal(bandoDe(S.yo));
-  if (est.hundidosRival.length >= R.ROLES.length - 1) videoFinal(bandoDe(rival()));
+  if (est.hundidosRival.length >= est.rolesRival.length - 1) videoFinal(bandoDe(rival()));
 }
 function reproducirFinal(url, bando) {
   return new Promise(res => {
@@ -766,7 +804,12 @@ function reproducirFinal(url, bando) {
     f.appendChild(v); f.hidden = false; requestAnimationFrame(() => f.classList.add('on'));
     let listo = false;
     const fin = () => { if (listo) return; listo = true; f.classList.remove('on'); setTimeout(() => { f.hidden = true; f.innerHTML = ''; res(); }, 450); };
-    v.addEventListener('ended', fin); v.addEventListener('error', fin);
+    v.addEventListener('ended', () => { escribir('pdp-vioFinal', true); fin(); }); v.addEventListener('error', fin);
+    if (leer('pdp-vioFinal')) {
+      const b = document.createElement('button'); b.className = 'saltar'; b.innerHTML = 'Saltar ⏭';
+      b.onclick = () => { try { v.pause(); } catch (e) {} fin(); };
+      f.appendChild(b);
+    }
     // por las dudas: si en 16 s no terminó (video trabado), seguimos igual
     let ultimo = -1, quieto = 0;
     const vigia = setInterval(() => { if (listo) return clearInterval(vigia); if (v.currentTime === ultimo) { if (++quieto > 8) { clearInterval(vigia); fin(); } } else { quieto = 0; ultimo = v.currentTime; } }, 1000);
@@ -774,6 +817,7 @@ function reproducirFinal(url, bando) {
   });
 }
 
+$('saltar').addEventListener('click', e => { e.stopPropagation(); if (S.saltar) return; S.saltar = true; $('saltar').hidden = true; $('cine').querySelectorAll('.gota').forEach(g => g.remove()); esc.saltar(); });
 function gotas() {
   const c = $('cine');
   for (let i = 0; i < 11; i++) {
@@ -792,6 +836,8 @@ async function terminar() {
   if (gane) { Sonido.victoria(); vineta(bandoDe(S.yo), 'victoria', { lado: 'abajo', dur: 3200 }); } else { Sonido.derrota(); vineta(bandoDe(rival()), 'victoria', { lado: 'arriba', dur: 3200 }); }
   if (S.modo === 'cpu') { S.rivalFlota = R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log).mia.barcos; esc.revelar(S.rivalFlota, bandoDe(rival())); }
   else enviarRevela();
+  if (S.tipo === 'parte') registrarParte();
+  if (S.tipo === 'mision') registrarMision();
   guardar();
   if (S.vista !== 'rival') { S.vista = 'rival'; esc.mirar('rival'); }
   await esperar(2400);
@@ -799,6 +845,8 @@ async function terminar() {
 }
 function mostrarFin() {
   const est = S.est; if (!est) return;
+  if (S.tipo === 'parte') return mostrarFinParte();
+  if (S.tipo === 'mision') return mostrarFinMision();
   const gane = est.fin === S.yo, yo = est.stats[S.yo], el = est.stats[rival()];
   const prec = s => s.tiros ? Math.round(s.aciertos / s.tiros * 100) + '%' : '—';
   // se busca al vigía del bando que perdió, empapado
@@ -830,16 +878,16 @@ function cfgNueva(empieza, mapaPrev) {
   return { gid: Math.random().toString(36).slice(2, 10), mapa: mapa.id, noche: !!A.noche, empieza: empieza || (Math.random() < .5 ? 'h' : 'g') };
 }
 function nuevaPartidaCpu(prev) {
-  S.modo = 'cpu'; S.yo = 'h'; S.cfg = cfgNueva(prev ? R.otro(prev.empieza) : null, prev && prev.mapa);
+  S.modo = 'cpu'; S.tipo = null; S.mision = null; S.yo = 'h'; S.nivel = A.nivel; S.cfg = cfgNueva(prev ? R.otro(prev.empieza) : null, prev && prev.mapa);
   if (prev) S.cfg.noche = prev.noche;
   const mapa = R.mapaPorId(S.cfg.mapa);
   S.flota = R.flotaAlAzar(mapa); S.flotaCpu = R.flotaAlAzar(mapa); S.log = []; S.listo = false; S.rivalListo = true; S.rivalFlota = null; S.pend = null;
   guardar(); empezarArmado();
   aviso(`${mapa.nombre}: ${mapa.texto}`, 'oro', 4500);
 }
-function reanudarCpu() {
-  const g = leer('pdp-cpu'); if (!g) return;
-  Object.assign(S, { modo: 'cpu', yo: 'h', cfg: g.cfg, flota: g.flota, flotaCpu: g.flotaCpu, log: g.log, nivel: g.nivel || S.nivel, listo: g.listo, rivalListo: true, rivalFlota: null, pend: null });
+function reanudarCpu(tipo = null) {
+  const g = leer(clavePartida(tipo)); if (!g) return;
+  Object.assign(S, { modo: 'cpu', tipo, mision: g.mision || null, fecha: g.fecha || null, yo: 'h', cfg: g.cfg, flota: g.flota, flotaCpu: g.flotaCpu, log: g.log, nivel: g.nivel || S.nivel, listo: g.listo, rivalListo: true, rivalFlota: null, pend: null });
   empezarArmado();
 }
 let cpuPensando = false;
@@ -859,6 +907,145 @@ async function turnoCpuSiToca() {
   else if (act.k === 'maniobra') ev = R.eventoManiobra(estCpu.mia, act.i, act.d);
   else ev = R.resolverAtaque(S.cfg, R.reconstruir(S.cfg, 'h', S.flota, S.log).mia, act);
   encolar(R.sellar(ev, n, 'g'));
+}
+
+// =====================================================================
+//  PARTE DEL DÍA (un río nuevo cada día, igual para todos)
+// =====================================================================
+const PODERES_PARTE = ['andanada', 'bengala', 'sondeo', 'cruz'];
+const DIA0 = Date.UTC(2026, 9, 25); // el parte N.º 1
+function hoy(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function ayer(f) { const [y, m, d] = f.split('-').map(Number); return hoy(new Date(y, m - 1, d - 1)); }
+function numeroParte(f) { const [y, m, d] = f.split('-').map(Number); return Math.max(1, Math.round((Date.UTC(y, m - 1, d) - DIA0) / 864e5) + 1); }
+const fechaLinda = f => { const [y, m, d] = f.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }); };
+// la fecha es la semilla: el mismo río y la misma escuadra para todos los que juegan ese día
+function armarParte(f) {
+  const rng = R.rngDesde('pdp-parte-' + f);
+  const mapa = R.MAPAS[Math.floor(rng() * R.MAPAS.length)];
+  const poder = PODERES_PARTE[Math.floor(rng() * PODERES_PARTE.length)];
+  return { cfg: { gid: 'parte-' + f, mapa: mapa.id, noche: false, empieza: 'h', solo: true, poderes: [poder] }, flotaCpu: R.flotaAlAzar(mapa, rng) };
+}
+function historialParte() { return Object.assign({ racha: 0, mejorRacha: 0, ultima: null, jugados: 0, mejor: null, dias: {} }, leer('pdp-partes', {})); }
+function parteDeHoy() { const g = leer('pdp-parte'); return g && g.fecha === hoy() && g.cfg ? g : null; }
+function empezarParte() {
+  if (parteDeHoy()) return reanudarCpu('parte');
+  const f = hoy(), { cfg, flotaCpu } = armarParte(f);
+  Object.assign(S, { modo: 'cpu', tipo: 'parte', mision: null, fecha: f, yo: 'h', cfg, flota: [], flotaCpu, log: [], listo: true, rivalListo: true, rivalFlota: null, pend: null, nivel: 'grumete' });
+  guardar(); empezarArmado();
+  const mapa = R.mapaPorId(cfg.mapa), P = R.PODERES[cfg.poderes[0]];
+  modal(`<p class="capN">Parte N.º ${numeroParte(f)} · ${fechaLinda(f)}</p><h2>Parte del día</h2>
+    <div class="dialogo">${lineasHTML([{ q: 'p', cara: 'catalejo', t: `Mi capitán: una escuadra realista se esconde en ${mapa.nombre}. ¡Hay que hundirla gastando la menor cantidad de turnos!` }])}</div>
+    <div class="regla"><b>Poder del día</b><span>${P.nombre}: ${P.texto} Lo podés usar una vez.</span><b>El parte</b><span>Es el mismo río para todos. Compartí tu resultado y mañana hay otro.</span></div>
+    <button class="btn fuego" style="width:100%" data-m="cerrar">${icono('fuego')} ¡A los cañones!</button>`);
+}
+function tiraParte(log) {
+  return log.map(ev => ev.k === 'bengala' ? '🔦' : ev.k === 'sondeo' ? '📏' : ev.hund && ev.hund.length ? '🔥' : ev.res && ev.res.some(x => x.o === 'impacto' || x.o === 'hundido') ? '💥' : '🌊');
+}
+function registrarParte() {
+  const h = historialParte(), f = S.fecha; if (!f || h.dias[f]) return;
+  const turnos = S.est.jugadas.h;
+  h.racha = h.ultima === ayer(f) ? h.racha + 1 : 1;
+  h.ultima = f; h.jugados++; h.mejorRacha = Math.max(h.mejorRacha, h.racha);
+  h.mejor = h.mejor === null ? turnos : Math.min(h.mejor, turnos);
+  h.dias[f] = turnos;
+  const dias = Object.keys(h.dias).sort(); while (dias.length > 90) delete h.dias[dias.shift()];
+  escribir('pdp-partes', h);
+}
+function textoParte() {
+  const f = S.fecha, h = historialParte(), est = S.est;
+  const tira = tiraParte(S.log), filas = [];
+  for (let i = 0; i < tira.length; i += 10) filas.push(tira.slice(i, i + 10).join(''));
+  return `⚓ Proa del Plata · Parte N.º ${numeroParte(f)}\nHundí la escuadra realista en ${est.jugadas.h} turnos\n${filas.join('\n')}${h.racha > 1 ? `\n🔥 Racha: ${h.racha} días` : ''}\n${location.origin + location.pathname}`;
+}
+function compartirParte(via) {
+  const t = textoParte();
+  if (via === 'whatsapp') window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+  else if (via === 'compartir' && navigator.share) navigator.share({ text: t }).catch(() => {});
+  else navigator.clipboard?.writeText(t).then(() => aviso('Resultado copiado', 'oro')).catch(() => {});
+}
+function mostrarFinParte() {
+  registrarParte();
+  const est = S.est, f = S.fecha, h = historialParte();
+  const tira = tiraParte(S.log);
+  modal(`<p class="capN">Parte N.º ${numeroParte(f)} · ${fechaLinda(f)}</p><h2>¡Parte cumplido!</h2>
+    <div class="parteNum"><img src="vigias/chirola-victoria.webp" alt=""><div><b>${est.jugadas.h}</b><span>turnos para hundir<br>la escuadra realista</span></div></div>
+    <div class="tira">${tira.map(x => `<i>${x}</i>`).join('')}</div>
+    <div class="cifras"><span><b>${h.racha}</b>racha</span><span><b>${h.mejorRacha}</b>mejor racha</span><span><b>${h.mejor ?? '—'}</b>récord</span><span><b>${h.jugados}</b>jugados</span></div>
+    <div class="pila">
+      <button class="btn fuego" data-m="parteCompartir" data-via="whatsapp">Compartir por WhatsApp</button>
+      ${navigator.share ? `<button class="btn" data-m="parteCompartir" data-via="compartir">Compartir…</button>` : `<button class="btn" data-m="parteCompartir" data-via="copiar">Copiar el resultado</button>`}
+      <button class="btn" data-m="ver">Ver el río</button>
+    </div>
+    <p class="vuelve">Mañana hay un río nuevo. ¡No cortes la racha!</p>`);
+}
+
+// =====================================================================
+//  CAMPAÑA DE 1814
+// =====================================================================
+function progresoCampana() { return Object.assign({ estrellas: {} }, leer('pdp-campana', {})); }
+function capAbierto(i) { return i === 0 || (progresoCampana().estrellas[CAPITULOS[i - 1].id] || 0) > 0; }
+const estrellasHTML = n => `<span class="estrellas">${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}">★</i>`).join('')}</span>`;
+function lineasHTML(lineas) {
+  return lineas.map((l, i) => { const P = PERSONAJES[l.q]; return `<div class="linea ${l.q}" style="animation-delay:${i * .3}s"><img src="vigias/${P.id}-${l.cara}.webp" alt=""><div><b>${P.nombre}</b><span>${l.t}</span></div></div>`; }).join('');
+}
+function mostrarCampana() {
+  const p = progresoCampana(), tot = CAPITULOS.reduce((a, c) => a + (p.estrellas[c.id] || 0), 0);
+  modal(`<h2>Campaña de 1814</h2><p class="sub">Brown contra la escuadra de Montevideo · ${tot}/${CAPITULOS.length * 3} ★</p>
+    <div class="capitulos">${CAPITULOS.map((c, i) => {
+      const ab = capAbierto(i), e = p.estrellas[c.id] || 0;
+      return `<button class="capitulo${ab ? '' : ' cerrado'}" data-m="capitulo" data-id="${c.id}" ${ab ? '' : 'disabled'}><span class="num">${c.n}</span><span class="tx"><b>${c.titulo}</b><small>${ab ? c.fecha : 'Ganá el capítulo anterior'}</small></span>${ab ? estrellasHTML(e) : '<span class="candado">🔒</span>'}</button>`;
+    }).join('')}</div>
+    ${p.estrellas[CAPITULOS[CAPITULOS.length - 1].id] ? `<button class="btn" style="width:100%;margin-top:10px" data-m="epilogo">Ver el final</button>` : ''}`);
+}
+function mostrarIntro(id) {
+  const c = capitulo(id); if (!c) return;
+  const metas = textoEstrellas(c), mejor = progresoCampana().estrellas[id] || 0;
+  modal(`<p class="capN">Capítulo ${c.n} · ${c.fecha}</p><h2>${c.titulo}</h2>
+    <div class="dialogo">${lineasHTML(c.intro)}</div>
+    <div class="regla"><b>Regla especial</b><span>${c.regla}</span><b>Objetivo</b><span>${c.objetivo}</span></div>
+    <div class="metas">${metas.map((t, i) => `<span class="${i < mejor ? 'logro' : ''}">${estrellasHTML(i + 1)} ${t}</span>`).join('')}</div>
+    <p class="rango">Rival: ${c.rival} · ${NIVELES.find(n => n.id === c.nivel).nombre}${c.noche ? ' · de noche' : ''}</p>
+    <button class="btn fuego" style="width:100%" data-m="zarparMision" data-id="${c.id}">${icono('ancla')} ¡A zarpar!</button>`);
+}
+function nuevaMision(id) {
+  const c = capitulo(id); if (!c) return;
+  const mapa = R.mapaPorId(c.mapa);
+  const cfg = { gid: Math.random().toString(36).slice(2, 10), mapa: c.mapa, noche: !!c.noche, empieza: c.empieza || 'h', mision: id };
+  if (c.roles) cfg.roles = { h: c.roles };
+  if (c.danio) cfg.danio = { h: c.danio };
+  if (c.resistir) cfg.resistir = c.resistir;
+  if (c.limite) cfg.limite = c.limite;
+  Object.assign(S, { modo: 'cpu', tipo: 'mision', mision: id, fecha: null, yo: 'h', cfg, nivel: c.nivel,
+    flota: R.flotaAlAzar(mapa, Math.random, R.rolesDe(cfg, 'h')), flotaCpu: R.flotaAlAzar(mapa), log: [], listo: false, rivalListo: true, rivalFlota: null, pend: null });
+  guardar(); empezarArmado();
+  aviso(`Capítulo ${c.n}: ${c.regla}`, 'oro', 5000);
+}
+function registrarMision() {
+  const c = capitulo(S.mision); if (!c) return;
+  const p = progresoCampana(), e = estrellasDe(c, S.est);
+  if (e > (p.estrellas[c.id] || 0)) { p.estrellas[c.id] = e; escribir('pdp-campana', p); }
+}
+function mostrarFinMision() {
+  const c = capitulo(S.mision), est = S.est; if (!c) return;
+  registrarMision();
+  const gane = est.fin === S.yo, e = estrellasDe(c, est), sig = CAPITULOS[CAPITULOS.indexOf(c) + 1];
+  const perdidos = est.mia.barcos.filter(b => b.hundido).length;
+  const tit = gane ? (est.finPor === 'resistir' ? '¡Resististe!' : '¡Capítulo ganado!') : est.finPor === 'limite' ? 'Se acabaron los víveres' : 'Derrota';
+  modal(`<p class="capN">Capítulo ${c.n} · ${c.titulo}</p><h2>${tit}</h2>
+    ${gane ? `<div class="estrellasGrandes">${estrellasHTML(e)}</div>` : ''}
+    <p class="rango">${est.jugadas.h} turnos · ${est.stats.h.hundidos} hundidos · ${perdidos} barco${perdidos === 1 ? '' : 's'} perdido${perdidos === 1 ? '' : 's'}</p>
+    <div class="dialogo">${lineasHTML(gane ? c.gana : c.pierde)}</div>
+    <div class="historia"><b>Lo que pasó de verdad</b><span>${c.historia}</span></div>
+    <div class="pila">
+      ${gane ? (sig ? `<button class="btn fuego" data-m="capitulo" data-id="${sig.id}">${icono('ancla')} Siguiente: ${sig.titulo}</button>` : `<button class="btn fuego" data-m="epilogo">El final de la campaña</button>`) : `<button class="btn fuego" data-m="reintentar">${icono('fuego')} Reintentar</button>`}
+      ${gane && e < 3 ? `<button class="btn" data-m="reintentar">Reintentar por más estrellas</button>` : ''}
+      <button class="btn" data-m="ver">Ver el río</button><button class="btn" data-m="campana">Campaña</button>
+    </div>`);
+}
+function mostrarEpilogo() {
+  modal(`<p class="capN">Fin de la campaña</p><h2>¡Montevideo se rinde!</h2>
+    <div class="dialogo">${lineasHTML(EPILOGO)}</div>
+    <div class="pila"><button class="btn fuego" data-m="campana">Volver a la campaña</button><button class="btn" data-m="inicio">Portada</button></div>`);
 }
 
 // =====================================================================
@@ -974,6 +1161,8 @@ function recibir(d) {
   if (d.t === 'revancha') { if (S.yo === 'h') revanchaAnfitrion(); return; }
 }
 function pedirRevancha() {
+  if (S.tipo === 'mision') return nuevaMision(S.mision);
+  if (S.tipo === 'parte') return mostrarFinParte();
   if (S.modo === 'cpu') return nuevaPartidaCpu(S.cfg);
   if (S.yo === 'h') revanchaAnfitrion();
   else { enviar({ t: 'revancha', gid: S.cfg.gid }); aviso('Pediste la revancha. Esperando a tu amigo…', 'oro'); }
@@ -1006,10 +1195,20 @@ function mandarChat(txt) {
 }
 function llegaChat(d) {
   S.chat.push({ txt: d.txt, mio: false }); guardar();
-  if ($('chat').hidden) { S.chatNuevo = true; const el = document.createElement('span'); el.textContent = d.txt; aviso('Botella: «' + el.innerHTML + '»', 'botella', 4200); }
+  if ($('chat').hidden) { S.chatNuevo = true; S.sinLeer = (S.sinLeer || 0) + 1; botellaFlota(d.txt); }
   pintarChat(); Sonido.botella();
 }
-$('bChat').onclick = () => { $('chat').hidden = false; S.chatNuevo = false; pintarChat(); };
+// la botella queda flotando al costado hasta que la abrís
+function botellaFlota(txt) {
+  const b = $('botellaMar');
+  b.querySelector('.papel').textContent = txt.length > 34 ? txt.slice(0, 32) + '…' : txt;
+  b.querySelector('.cuantas').textContent = S.sinLeer > 1 ? S.sinLeer : '';
+  b.querySelector('.cuantas').hidden = !(S.sinLeer > 1);
+  b.hidden = false; b.classList.remove('llega'); void b.offsetWidth; b.classList.add('llega');
+}
+function abrirChat() { $('chat').hidden = false; S.chatNuevo = false; S.sinLeer = 0; $('botellaMar').hidden = true; pintarChat(); }
+$('bChat').onclick = abrirChat;
+$('botellaMar').onclick = () => { Sonido.tic(); abrirChat(); };
 $('chatX').onclick = () => { $('chat').hidden = true; };
 $('frases').onclick = $('emojis').onclick = e => { const b = e.target.closest('[data-f]'); if (b) mandarChat(b.dataset.f); };
 $('chatForm').onsubmit = e => { e.preventDefault(); mandarChat($('chatIn').value); $('chatIn').value = ''; };
@@ -1025,7 +1224,7 @@ function arrancar() {
 }
 precargar();
 arrancar();
-window.__dbg = { encolar, R, estado, mostrarFin, videoFinal, reproducirFinal };
+window.__dbg = { encolar, R, estado, mostrarFin, videoFinal, reproducirFinal, llegaChat, guardar, armarParte, hoy };
 window.__listo = true;
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

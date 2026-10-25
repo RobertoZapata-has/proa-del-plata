@@ -30,7 +30,7 @@ function memoria(cfg, est, nivel) {
 
 function restantes(est) {
   const h = new Set(est.hundidosRival.map(x => x.rol));
-  return ROLES.filter(R => !h.has(R.id));
+  return ROLES.filter(R => (!est.rolesRival || est.rolesRival.includes(R.id)) && !h.has(R.id));
 }
 
 // Mapa de probabilidad: en cuántas posiciones posibles cae cada casilla
