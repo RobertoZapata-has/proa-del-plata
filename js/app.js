@@ -40,12 +40,15 @@ const HUELLA_CAPITAN = '95a3df343be732fd0027691ae9e0023b947e8bb590249b4c40016f41
 async function huella(txt) {
   try { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt.trim().toLowerCase())); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; }
 }
-async function probarCodigo(txt) { if (txt && await huella(txt) === HUELLA_CAPITAN) { escribir('pdp-capitan', txt.trim().toLowerCase()); return true; } return false; }
+async function probarCodigo(txt) { if (txt && await huella(txt) === HUELLA_CAPITAN) { escribir('pdp-capitan', txt.trim().toLowerCase()); guardarFirme(); return true; } return false; }
+// le pide al navegador que no borre los datos del juego cuando el celu se queda sin espacio
+function guardarFirme() { try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {} }
 let CAPITAN = false;
 {
   const q = new URLSearchParams(location.search);
   if (q.get('capitan')) { await probarCodigo(q.get('capitan')); q.delete('capitan'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '')); }
   CAPITAN = !!leer('pdp-capitan') && await huella(leer('pdp-capitan')) === HUELLA_CAPITAN;
+  if (CAPITAN) guardarFirme();
 }
 
 // ---------- Estado ----------
