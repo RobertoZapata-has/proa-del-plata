@@ -10,6 +10,45 @@ const CASCO = new THREE.Color(0x4b3423), FONDO = new THREE.Color(0x8c4a2c), CUBI
 
 const matCache = {};
 
+// ---------- estilo dibujo animado (cel shading + contorno de tinta) ----------
+// Prueba: se activa con ?toon=1 en la dirección.
+export const TOON = new URLSearchParams(location.search).get('toon') === '1';
+let rampa = null;
+function rampaToon() { // tres tonos planos: sombra, medio, luz
+  if (rampa) return rampa;
+  rampa = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 200, 200, 200, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
+  rampa.minFilter = rampa.magFilter = THREE.NearestFilter; rampa.generateMipmaps = false; rampa.needsUpdate = true;
+  return rampa;
+}
+const toonMat = (color, map, extra = {}) => new THREE.MeshToonMaterial({ color, map: map && tex(map), gradientMap: rampaToon(), side: THREE.DoubleSide, ...extra });
+// contorno: una copia del casco un poco inflada, de espaldas y en tinta oscura
+const TINTA = 0x1d120b;
+function matContorno(grosor) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: { grosor: { value: grosor }, color: { value: new THREE.Color(TINTA) }, opacidad: { value: 1 } },
+    // el borde se corre en pantalla: mismo grosor de línea cerca o lejos
+    vertexShader: 'uniform float grosor; void main(){ vec4 c = projectionMatrix * modelViewMatrix * vec4(position, 1.0); vec3 n = normalize(normalMatrix * normal); vec2 d = (projectionMatrix * vec4(n, 0.0)).xy; float l = length(d); if (l > 0.0001) c.xy += d / l * grosor * c.w; c.z += 0.0004 * c.w; gl_Position = c; }',
+    fragmentShader: 'uniform vec3 color; uniform float opacidad; void main(){ gl_FragColor = vec4(color, opacidad); }',
+    side: THREE.BackSide,
+  });
+  return m;
+}
+function contornear(obj, grosor = .0075) {
+  const solidos = [], planos = [];
+  obj.traverse(x => { if (x.isMesh && !x.userData.contorno && !x.userData.sinContorno) (x.userData.plano ? planos : solidos).push(x); });
+  const mc = matContorno(grosor);
+  for (const x of solidos) {
+    const c = new THREE.Mesh(x.geometry, mc); c.userData.contorno = true; c.renderOrder = -1;
+    c.onBeforeRender = () => { c.material.uniforms.opacidad.value = x.material.opacity ?? 1; c.material.transparent = x.material.transparent; };
+    x.add(c);
+  }
+  // velas y banderas: no tienen volumen, se les marca el borde
+  for (const x of planos) {
+    const l = new THREE.LineSegments(new THREE.EdgesGeometry(x.geometry, 35), new THREE.LineBasicMaterial({ color: TINTA, transparent: true, opacity: .9 }));
+    l.userData.contorno = true; x.add(l);
+  }
+}
+
 // ---------- texturas ----------
 // Arrancan dibujadas con código (gris con detalle: el color lo pone el barco).
 // Si existen texturas/<nombre>.webp (hechas con Gemini), las reemplazan sin tocar los materiales.
@@ -56,6 +95,27 @@ const DIBUJOS = {
     for (let i = 0; i < 6; i++) { const x = rnd() * n, y = rnd() * n, r = 10 + rnd() * 30, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(90,70,40,.10)'); gr.addColorStop(1, 'rgba(90,70,40,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
   }),
 };
+// versiones "pintadas a mano" para el estilo dibujo: tonos planos y pocas líneas de tinta
+function tablasToon(g, n, filas, base) {
+  const h = n / filas;
+  g.fillStyle = `rgb(${base},${base},${base})`; g.fillRect(0, 0, n, n);
+  for (let i = 0; i < filas; i++) {
+    const t = base - (i % 2 ? 14 : 0); g.fillStyle = `rgb(${t},${t},${t})`; g.fillRect(0, i * h, n, h);
+    g.fillStyle = 'rgba(40,25,15,.55)'; g.fillRect(0, i * h, n, 2.5); // la línea entre tablas
+    let x = rnd() * n * .5;
+    while (x < n) { g.fillRect(x, i * h, 2.5, h); x += n * (.45 + rnd() * .4); } // juntas
+    g.strokeStyle = 'rgba(40,25,15,.22)'; g.lineWidth = 2; g.lineCap = 'round';
+    for (let k = 0; k < 2; k++) { const x0 = rnd() * n, y0 = i * h + h * (.3 + rnd() * .4), l = 20 + rnd() * 50; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(x0 + l / 2, y0 - 3, x0 + l, y0); g.stroke(); } // alguna veta
+    g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(0, i * h + 3, n, 2); // brillo del canto
+  }
+}
+DIBUJOS['toon-madera'] = () => lienzo(256, (g, n) => tablasToon(g, n, 6, 236));
+DIBUJOS['toon-cubierta'] = () => lienzo(256, (g, n) => tablasToon(g, n, 7, 246));
+DIBUJOS['toon-vela'] = () => lienzo(128, (g, n) => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, n, n);
+  for (let x = n / 4; x < n; x += n / 4) { g.fillStyle = 'rgba(60,40,20,.22)'; g.fillRect(x, 0, 2, n); }
+  g.fillStyle = 'rgba(60,40,20,.3)'; g.fillRect(0, n - 5, n, 5); g.fillRect(0, 0, n, 4); // relingas
+});
 const DE_GEMINI = ['madera-casco', 'madera-cubierta', 'lona-vela']; // nombres de texturas/<nombre>.webp disponibles
 const TEX = {};
 function tex(nombre, repetir = true) {
@@ -196,7 +256,7 @@ function textBandera(bando) {
 }
 function bandera(bando, w = .32) {
   const g = new THREE.PlaneGeometry(w, w * .62, 6, 2); g.translate(w / 2, 0, 0);
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: textBandera(bando), side: THREE.DoubleSide, roughness: 1 }));
+  const m = new THREE.Mesh(g, TOON ? new THREE.MeshToonMaterial({ map: textBandera(bando), gradientMap: rampaToon(), side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ map: textBandera(bando), side: THREE.DoubleSide, roughness: 1 }));
   m.userData.base = Float32Array.from(g.attributes.position.array);
   m.userData.flamea = true;
   return m;
@@ -230,7 +290,27 @@ export function cargarModelos(ms = 9000) {
   });
   return Promise.race([carga, new Promise(r => setTimeout(() => r([]), ms))]);
 }
+// colores más vivos, como en el dibujo de la portada
+const TOON_COL = { madera: 0x8f5a33, negro: 0x3a281c, fondo: 0xc4572f, cubierta: 0xe2b277, palo: 0xa8713f, bote: 0xfff4dc, tapa: 0xd23b2c, astilla: 0xf0c890, dorado: 0xf2c13c };
+const TOON_BANDA = { p: 0x58b2ec, r: 0xf0b92e }, TOON_VELA = { p: 0xfffaee, r: 0xfff0d2 };
+function matToon(n, bando) {
+  const c = k => TOON_COL[k];
+  switch (n) {
+    case 'banda': return mat('t-banda' + bando, () => toonMat(TOON_BANDA[bando], 'toon-madera'));
+    case 'cubierta': return mat('t-cubierta', () => toonMat(c('cubierta'), 'toon-cubierta'));
+    case 'vela': return mat('t-vela' + bando, () => toonMat(TOON_VELA[bando], 'toon-vela', { emissive: 0x1c2a3c }));
+    case 'hierro': return mat('t-hierro', () => toonMat(0x2b2b30));
+    case 'porta': return mat('t-porta', () => toonMat(0x120c08));
+    case 'farol': return FAROL();
+    case 'ventana': return mat('m-ventana', () => new THREE.MeshStandardMaterial({ color: 0xffd08a, emissive: 0xffa040, emissiveIntensity: 1.1, roughness: .5 }));
+    case 'dorado': return mat('t-dorado', () => toonMat(c('dorado')));
+    case 'negro': case 'fondo': case 'palo': case 'bote': case 'tapa': case 'astilla':
+      return mat('t-' + n, () => toonMat(c(n), n === 'astilla' ? 'toon-cubierta' : 'toon-madera'));
+    default: return mat('t-madera', () => toonMat(c('madera'), 'toon-madera'));
+  }
+}
 function matModelo(n, bando) {
+  if (TOON) return matToon(n, bando);
   const P = PALETA[bando];
   const est = (color, map, extra = {}) => new THREE.MeshStandardMaterial({ color, map: map && tex(map), roughness: .85, side: THREE.DoubleSide, ...extra });
   switch (n) {
@@ -257,11 +337,12 @@ function desdeModelo(rolId, bando, largoCeldas) {
   const banderas = [], mastiles = [];
   o.traverse(x => {
     if (x.isLine) x.material = CABO();
-    else if (x.isMesh) x.material = matModelo((x.material.name || '').replace('pdp_', ''), bando);
+    else if (x.isMesh) { const n = (x.material.name || '').replace('pdp_', ''); x.material = matModelo(n, bando); if (n === 'vela') x.userData.plano = true; }
     if (/_bandera_/.test(x.name)) banderas.push(x);
     if (/_palo_\d+$/.test(x.name)) mastiles.push(x);
   });
-  for (const b of banderas) b.add(bandera(bando, /b$/.test(b.name) ? .3 : .36));
+  for (const b of banderas) { const f = bandera(bando, /b$/.test(b.name) ? .3 : .36); f.userData.sinContorno = true; b.add(f); }
+  if (TOON) contornear(o);
   const W = { fragata: .8, bergantin: .7, goleta: .62, canonera: .62, falucho: .52 }[rolId], H = { fragata: .56, bergantin: .48, goleta: .44, canonera: .4, falucho: .34 }[rolId];
   o.userData = { popa: o.getObjectByName(rolId + '_popa'), proa: o.getObjectByName(rolId + '_proa'), mastiles, L: largoCeldas * .92, W, H, rol: rolId, bando, fase: Math.random() * 10, modelo: true };
   return o;
