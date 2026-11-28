@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Water } from 'three/addons/objects/Water.js';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { crearBarco, flamear, crearSilueta, crearMina } from './barcos.js';
+import { crearBarco, flamear, crearSilueta, crearMina, TOON, rampaToon, contornear } from './barcos.js';
 import { N, rol, celdasDe, terreno, LETRAS } from './reglas.js';
 
 const SEP = 15;
@@ -35,6 +35,10 @@ const PALETAS = {
     tinta: 0xbdd0ea, tintaOp: .42, costa: 0x070b12, agua: 0x050d16, niebla3: 0x0b1422, exp: .95,
   },
 };
+
+// estilo dibujo: cielo, agua y espuma (colores finales de pantalla)
+const TOON_DIA = { zenit: 0x2f86d8, horizonte: 0xbfe7ff, nubeOsc: 0xc4dcf2, nubeLuz: 0xffffff, hondo: 0x1c86cf, claro: 0x2f9de0, espuma: 0xf2fbff };
+const TOON_NOCHE = { zenit: 0x081226, horizonte: 0x1d3256, nubeOsc: 0x14223a, nubeLuz: 0x3c5478, hondo: 0x0b2341, claro: 0x10304f, espuma: 0x4f6f96 };
 
 // ---------- Partículas ----------
 class Particulas {
@@ -147,7 +151,7 @@ export function crearEscena(canvas) {
     uNubeOsc: { value: new THREE.Color() }, uNubeLuz: { value: new THREE.Color() }, uNoche: { value: 0 }, uT: { value: 0 },
   };
   const cielo = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), new THREE.ShaderMaterial({
-    uniforms: uCielo, side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: uCielo, side: THREE.BackSide, depthWrite: false, fog: false, defines: TOON ? { TOON: 1 } : {},
     vertexShader: `varying vec3 vD; void main(){ vD=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `uniform vec3 uZenit,uHorizonte,uSol,uSolDir,uNubeOsc,uNubeLuz; uniform float uNoche,uT; varying vec3 vD;
 ${GLSL_RUIDO}
@@ -155,21 +159,71 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
   vec3 col=mix(uHorizonte,uZenit,smoothstep(0.,.45,pow(clamp(y,0.,1.),.7)));
   if(y<0.) col=uHorizonte;
   vec2 p=d.xz/(max(y,.03)+.18);
-  float c=fbm(p*.7+vec2(uT*.006,0.)); c=smoothstep(.44,.8,c);
+  float c=fbm(p*.7+vec2(uT*.006,0.));
   float s=max(dot(d,uSolDir),0.);
   float lz=clamp(pow(s,3.)*1.4+(fbm(p*2.3+3.)-.5)*.9+.15,0.,1.);
+#ifdef TOON
+  float base=c; c=smoothstep(.52,.545,c); lz=.35+.65*smoothstep(.58,.6,base+(fbm(p*1.7+5.)-.5)*.12); // nube de dibujo: borde neto y panza en otro tono
+#else
+  c=smoothstep(.44,.8,c);
+#endif
   vec3 nube=mix(uNubeOsc,uNubeLuz,lz);
   col=mix(col,nube,c*smoothstep(-.02,.1,y)*.88);
   col+=uSol*(pow(s,2200.)*3.+pow(s,60.)*.35);
-  vec2 q=floor(d.xz/(y+.35)*200.); float h=hash(q); col+=step(.998,h)*smoothstep(.15,.45,y)*.5*(1.-c);
+  vec2 q=floor(d.xz/(y+.35)*200.); float h=hash(q); col+=step(.998,h)*smoothstep(.15,.45,y)*.5*(1.-c)*uNoche;
   gl_FragColor=vec4(col,1.);
+#ifndef TOON
   #include <tonemapping_fragment>
+#endif
   #include <colorspace_fragment>
 }`,
   }));
   cielo.renderOrder = -10; escena.add(cielo);
 
-  // ---------- Agua (reflejos reales del cielo y los barcos) ----------
+  // ---------- Agua ----------
+  const agua = TOON ? aguaDibujo() : aguaReal();
+  escena.add(agua);
+  // estilo dibujo: tonos planos de azul y espuma blanca que se mueve, como en el animé (y sin el costo del reflejo)
+  function aguaDibujo() {
+    const u = {
+      time: { value: 0 }, sunDirection: { value: new THREE.Vector3(0, 1, 0) }, sunColor: { value: new THREE.Color() }, waterColor: { value: new THREE.Color() },
+      uClaro: { value: new THREE.Color() }, uEspuma: { value: new THREE.Color() }, uLejos: { value: new THREE.Color() }, uBrillo: { value: 1 },
+    };
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.ShaderMaterial({
+      uniforms: u,
+      vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform float time, uBrillo; uniform vec3 sunDirection, sunColor, waterColor, uClaro, uEspuma, uLejos; varying vec3 vW;
+${GLSL_RUIDO}
+vec2 h2(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
+// red de celdas (voronoi): el borde entre celdas es la línea de espuma
+float celdas(vec2 p, float t){ vec2 i = floor(p), f = fract(p); float d1 = 8., d2 = 8.;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g = vec2(float(x), float(y)); vec2 o = h2(i + g); o = .5 + .42 * sin(t + 6.2831 * o);
+    float d = length(g + o - f); if(d < d1){ d2 = d1; d1 = d; } else if(d < d2) d2 = d; }
+  return d2 - d1; }
+void main(){
+  vec2 p = vW.xz; float t = time;
+  float n = fbm(p * .045 + vec2(t * .02, -t * .015));
+  vec3 col = mix(waterColor, uClaro, step(.5, n));
+  vec2 q = p * .38 + vec2(fbm(p * .15 + t * .05), fbm(p * .15 - t * .04)) * 1.4;
+  float e = celdas(q, t * .8);
+  float zona = smoothstep(.56, .66, fbm(p * .07 + vec2(-t * .03, t * .02) + 4.)); // solo algunos manchones de espuma
+  float linea = 1. - smoothstep(.04, .065, e);
+  // sobre los tableros, la espuma casi no se ve (que la grilla se lea clara)
+  vec2 b1 = abs(p - vec2(0., ${SEP.toFixed(1)})), b2 = abs(p - vec2(0., ${(-SEP).toFixed(1)}));
+  float tablero = max(1. - smoothstep(5., 7., max(b1.x, b1.y)), 1. - smoothstep(5., 7., max(b2.x, b2.y)));
+  col = mix(col, uEspuma, linea * zona * .85 * (1. - .75 * tablero));
+  float chispa = step(.985, ruido(p * 3.1 + t * .6)) * step(.6, ruido(p * .5 - t * .1));
+  col = mix(col, sunColor, chispa * .8 * uBrillo);
+  float dist = length(vW.xz - cameraPosition.xz);
+  col = mix(col, uLejos, smoothstep(60., 260., dist));
+  gl_FragColor = vec4(col, 1.);
+  #include <colorspace_fragment>
+}`,
+    }));
+    m.rotation.x = -Math.PI / 2;
+    return m;
+  }
+  function aguaReal() {
   const normales = new THREE.TextureLoader().load('texturas/agua-normales.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; });
   normales.wrapS = normales.wrapT = THREE.RepeatWrapping;
   const agua = new Water(new THREE.PlaneGeometry(900, 900), {
@@ -181,7 +235,8 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
   agua.material.fragmentShader = agua.material.fragmentShader.replace(
     'vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), ( vec3( 0.1 ) + reflectionSample * 0.9 + reflectionSample * specularLight ), reflectance);',
     'vec3 albedo = mix( ( sunColor * diffuseLight * 0.35 * ( waterColor * 3.0 + 0.08 ) + scatter * 1.5 ) * getShadowMask(), ( vec3( 0.02, 0.06, 0.1 ) + reflectionSample * vec3( 0.72, 0.86, 1.0 ) * 0.9 + reflectionSample * specularLight ), reflectance);');
-  escena.add(agua);
+  return agua;
+  }
   escena.fog = new THREE.Fog(0xb7bcb6, 70, 330);
 
   // costa lejana
@@ -213,12 +268,18 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
     pal = noche ? PALETAS.noche : PALETAS.dia;
     uCielo.uZenit.value.set(pal.zenit); uCielo.uHorizonte.value.set(pal.horizonte); uCielo.uSol.value.set(pal.sol); uCielo.uSolDir.value.copy(pal.solDir);
     uCielo.uNubeOsc.value.set(pal.nubeOsc); uCielo.uNubeLuz.value.set(pal.nubeLuz); uCielo.uNoche.value = noche ? 1 : 0;
-    cieloDia.visible = !noche; cielo.visible = noche;
+    cieloDia.visible = !noche && !TOON; cielo.visible = noche || TOON;
+    if (TOON) { // colores de dibujo animado
+      const D = noche ? TOON_NOCHE : TOON_DIA;
+      uCielo.uZenit.value.set(D.zenit); uCielo.uHorizonte.value.set(D.horizonte); uCielo.uNubeOsc.value.set(D.nubeOsc); uCielo.uNubeLuz.value.set(D.nubeLuz);
+      agua.material.uniforms.uClaro.value.set(D.claro); agua.material.uniforms.uEspuma.value.set(D.espuma); agua.material.uniforms.uLejos.value.set(D.horizonte);
+      agua.material.uniforms.uBrillo.value = noche ? .35 : 1;
+    }
     cieloDia.material.uniforms.sunPosition.value.copy(pal.solDir);
     agua.material.uniforms.sunDirection.value.copy(pal.solDir);
     agua.material.uniforms.sunColor.value.set(noche ? 0x9fb4d0 : 0xfff1d8);
-    agua.material.uniforms.waterColor.value.set(pal.agua);
-    escena.fog.color.set(pal.niebla3); escena.fog.near = noche ? 40 : 70; escena.fog.far = noche ? 220 : 330;
+    agua.material.uniforms.waterColor.value.set(TOON ? (noche ? TOON_NOCHE : TOON_DIA).hondo : pal.agua);
+    escena.fog.color.set(TOON ? (noche ? TOON_NOCHE : TOON_DIA).horizonte : pal.niebla3); escena.fog.near = noche ? 40 : 70; escena.fog.far = noche ? 220 : 330;
     expBase = pal.exp;
     hemi.color.set(pal.hemiA); hemi.groundColor.set(pal.hemiB); hemi.intensity = pal.intHemi;
     sol.color.set(pal.luzSol); sol.intensity = pal.intSol; sol.position.copy(pal.solDir).multiplyScalar(50); sol.target.position.set(0, 0, 0);
@@ -272,9 +333,12 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
     for (const tab of ['mio', 'rival']) {
       const T = tableros[tab]; T.terreno3d.clear();
       const rnd = semilla(mapa.id + tab);
-      const matIsla = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: false, emissive: 0x253a12, emissiveIntensity: noche ? .15 : .55 });
-      const matArbol = new THREE.MeshStandardMaterial({ color: 0x2f9a3c, roughness: .9, emissive: 0x0f3a14, emissiveIntensity: noche ? .1 : .6 });
-      const matTronco = new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 1 });
+      const matIsla = TOON ? new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: rampaToon(), emissive: 0x2a3a10, emissiveIntensity: noche ? .1 : .35 })
+        : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .95, flatShading: false, emissive: 0x253a12, emissiveIntensity: noche ? .15 : .55 });
+      const matArbol = TOON ? new THREE.MeshToonMaterial({ color: 0x3fbf45, gradientMap: rampaToon(), emissive: 0x0f3a14, emissiveIntensity: noche ? .05 : .3 })
+        : new THREE.MeshStandardMaterial({ color: 0x2f9a3c, roughness: .9, emissive: 0x0f3a14, emissiveIntensity: noche ? .1 : .6 });
+      const matTronco = TOON ? new THREE.MeshToonMaterial({ color: 0xa8693a, gradientMap: rampaToon() }) : new THREE.MeshStandardMaterial({ color: 0x8a5a32, roughness: 1 });
+      const matOrilla = new THREE.MeshBasicMaterial({ color: noche ? 0x8fb0d4 : 0xffffff, transparent: true, opacity: noche ? .5 : .9, depthWrite: false });
       const matBanco = new THREE.MeshBasicMaterial({ map: texBanco(), color: 0xffffff, transparent: true, opacity: noche ? .35 : .9, depthWrite: false });
       for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
         const t = terreno(mapa, r, c), p = centroCelda(tab, r, c);
@@ -286,29 +350,51 @@ void main(){ vec3 d=normalize(vD); float y=d.y;
             const n = 1 + .22 * Math.sin(_v.x * 5 + r) * Math.cos(_v.z * 4 + c) + .1 * Math.sin(_v.y * 9);
             _v.multiplyScalar(n); _v.y = Math.max(-.2, _v.y * .42);
             pa.setXYZ(i, _v.x, _v.y, _v.z);
-            const col = new THREE.Color(_v.y < .04 ? 0xffe3a0 : _v.y < .1 ? 0xe9cf86 : _v.y < .16 ? 0x7ccf4a : 0x4fb53c);
+            const col = new THREE.Color(TOON ? (_v.y < .07 ? 0xffe39a : _v.y < .15 ? 0x6fd447 : 0x3fb63c) : (_v.y < .04 ? 0xffe3a0 : _v.y < .1 ? 0xe9cf86 : _v.y < .16 ? 0x7ccf4a : 0x4fb53c));
             cols.push(col.r, col.g, col.b);
           }
           g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.computeVertexNormals();
           const m = new THREE.Mesh(g, matIsla); m.position.copy(p); m.rotation.y = rnd() * 6; T.terreno3d.add(m);
+          if (TOON) { // espuma dibujada alrededor de la orilla
+            const o = new THREE.Mesh(orillaGeo(rnd), matOrilla); o.position.set(p.x, .025, p.z); o.renderOrder = 1; o.userData.sinContorno = true; T.terreno3d.add(o);
+          }
           const na = 1 + Math.floor(rnd() * 3);
           for (let k = 0; k < na; k++) {
             const ax = p.x + (rnd() - .5) * .6, az = p.z + (rnd() - .5) * .6, alto = .5 + rnd() * .3;
             const tr = new THREE.Mesh(new THREE.CylinderGeometry(.03, .045, alto * .5, 5), matTronco); tr.position.set(ax, .2 + alto * .25, az); T.terreno3d.add(tr);
-            const a = new THREE.Mesh(new THREE.IcosahedronGeometry(.17 + rnd() * .08, 0), matArbol); a.scale.y = 1.3;
+            const a = new THREE.Mesh(new THREE.IcosahedronGeometry(.17 + rnd() * .08, TOON ? 1 : 0), matArbol); a.scale.y = 1.3;
             a.position.set(ax, .22 + alto * .55, az); a.rotation.y = rnd() * 6; T.terreno3d.add(a);
           }
         } else if (t === 'banco') {
           const g = new THREE.PlaneGeometry(1.5, 1.5); g.rotateX(-Math.PI / 2); g.rotateY(rnd() * 6);
-          const m = new THREE.Mesh(g, matBanco); m.position.set(p.x, .09, p.z); m.renderOrder = 1; T.terreno3d.add(m);
+          const m = new THREE.Mesh(g, matBanco); m.position.set(p.x, .09, p.z); m.renderOrder = 1; m.userData.sinContorno = true; T.terreno3d.add(m);
         }
       }
+      if (TOON) contornear(T.terreno3d, .006); // tinta en islas y árboles
     }
+  }
+  // un anillo de espuma desparejo, con el borde ondulado
+  function orillaGeo(rnd) {
+    const n = 40, ri = .66, pos = [], idx = [], f1 = rnd() * 6, f2 = rnd() * 6;
+    for (let i = 0; i <= n; i++) {
+      const a = i / n * Math.PI * 2, w = .075 + .055 * Math.max(0, Math.sin(a * 3 + f1)) + .03 * Math.sin(a * 7 + f2);
+      const r0 = ri + .05 * Math.sin(a * 5 + f2), r1 = r0 + w;
+      pos.push(Math.cos(a) * r0, 0, Math.sin(a) * r0, Math.cos(a) * r1, 0, Math.sin(a) * r1);
+      if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
   }
   let _texBanco = null;
   function texBanco() { // banco de arena: agua turquesa poco profunda y arena clara en el medio
     if (_texBanco) return _texBanco;
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+    if (TOON) { // banco de dibujo: mancha turquesa de borde neto, arena con contorno
+      const forma = (r0, k) => { g.beginPath(); for (let i = 0; i <= 32; i++) { const a = i / 32 * Math.PI * 2, r = r0 + Math.sin(a * 3 + k) * 4 + Math.cos(a * 5) * 3; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r * .85); } g.closePath(); };
+      forma(58, 1); g.fillStyle = 'rgba(95,222,226,.85)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 4; g.stroke();
+      forma(34, 2); g.fillStyle = '#ffe7a6'; g.fill(); g.strokeStyle = '#b98a4a'; g.lineWidth = 3; g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(54, 54, 10, 4, -.4, 0, 7); g.fill();
+      _texBanco = new THREE.CanvasTexture(cv); _texBanco.colorSpace = THREE.SRGBColorSpace; return _texBanco;
+    }
     const t = g.createRadialGradient(64, 64, 10, 64, 64, 62); t.addColorStop(0, 'rgba(120,230,225,.95)'); t.addColorStop(.7, 'rgba(90,210,220,.6)'); t.addColorStop(1, 'rgba(90,210,220,0)');
     g.fillStyle = t; g.fillRect(0, 0, 128, 128);
     g.fillStyle = 'rgba(255,233,170,.95)'; g.beginPath();

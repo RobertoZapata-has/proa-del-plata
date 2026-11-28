@@ -10,6 +10,7 @@ Batalla naval en el Río de la Plata, 1814. Patriotas contra realistas, en 3D y 
 - **Campaña de 1814:** cuatro capítulos de la campaña de Brown (Martín García, Arroyo de la China, el bloqueo, el Buceo) con reglas especiales, diálogos de los vigías, estrellas y lo que pasó de verdad.
 - **Poderes:** cada barco tiene uno (andanada, bengala, sondaleza, fuego cruzado, mina flotante).
 - **Combate nocturno:** las marcas de agua se borran, los fuegos se ven y los barcos tocados pueden maniobrar.
+- **Estilo dibujo animado:** barcos, islas, agua y cielo con sombreado plano y contorno de tinta (con `?toon=0` en la dirección se ve el estilo realista de antes).
 - Se instala en el celular como una app.
 
 ## Archivos

@@ -1,6 +1,9 @@
 // Proa del Plata · barcos de madera hechos con código
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const PALETA = {
   p: { franja: 0x9cc2dc, borde: 0x2a1f16, vela: 0xeee4cb, bandera: ['#78b4e3', '#f4f1e8', '#78b4e3'] },
@@ -11,10 +14,10 @@ const CASCO = new THREE.Color(0x4b3423), FONDO = new THREE.Color(0x8c4a2c), CUBI
 const matCache = {};
 
 // ---------- estilo dibujo animado (cel shading + contorno de tinta) ----------
-// Prueba: se activa con ?toon=1 en la dirección.
-export const TOON = new URLSearchParams(location.search).get('toon') === '1';
+// Es el estilo del juego; con ?toon=0 en la dirección se ve el realista de antes.
+export const TOON = new URLSearchParams(location.search).get('toon') !== '0';
 let rampa = null;
-function rampaToon() { // tres tonos planos: sombra, medio, luz
+export function rampaToon() { // tres tonos planos: sombra, medio, luz
   if (rampa) return rampa;
   rampa = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 200, 200, 200, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
   rampa.minFilter = rampa.magFilter = THREE.NearestFilter; rampa.generateMipmaps = false; rampa.needsUpdate = true;
@@ -23,6 +26,7 @@ function rampaToon() { // tres tonos planos: sombra, medio, luz
 const toonMat = (color, map, extra = {}) => new THREE.MeshToonMaterial({ color, map: map && tex(map), gradientMap: rampaToon(), side: THREE.DoubleSide, ...extra });
 // contorno: una copia del casco un poco inflada, de espaldas y en tinta oscura
 const TINTA = 0x1d120b;
+let matBorde = null;
 function matContorno(grosor) {
   const m = new THREE.ShaderMaterial({
     uniforms: { grosor: { value: grosor }, color: { value: new THREE.Color(TINTA) }, opacidad: { value: 1 } },
@@ -33,7 +37,8 @@ function matContorno(grosor) {
   });
   return m;
 }
-function contornear(obj, grosor = .0075) {
+const _tam = new THREE.Vector2();
+export function contornear(obj, grosor = .0075) {
   const solidos = [], planos = [];
   obj.traverse(x => { if (x.isMesh && !x.userData.contorno && !x.userData.sinContorno) (x.userData.plano ? planos : solidos).push(x); });
   const mc = matContorno(grosor);
@@ -43,9 +48,13 @@ function contornear(obj, grosor = .0075) {
     x.add(c);
   }
   // velas y banderas: no tienen volumen, se les marca el borde
+  // (líneas gruesas de verdad: las comunes miden un píxel en el celu)
+  if (planos.length && !matBorde) matBorde = new LineMaterial({ color: TINTA, linewidth: 1.7, transparent: true });
   for (const x of planos) {
-    const l = new THREE.LineSegments(new THREE.EdgesGeometry(x.geometry, 35), new THREE.LineBasicMaterial({ color: TINTA, transparent: true, opacity: .9 }));
-    l.userData.contorno = true; x.add(l);
+    const g = new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(x.geometry, 35));
+    const l = new LineSegments2(g, matBorde); l.userData.contorno = true;
+    l.onBeforeRender = r => { r.getSize(_tam); l.material.resolution.copy(_tam); };
+    x.add(l);
   }
 }
 
