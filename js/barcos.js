@@ -125,7 +125,7 @@ DIBUJOS['toon-vela'] = () => lienzo(128, (g, n) => {
   for (let x = n / 4; x < n; x += n / 4) { g.fillStyle = 'rgba(60,40,20,.22)'; g.fillRect(x, 0, 2, n); }
   g.fillStyle = 'rgba(60,40,20,.3)'; g.fillRect(0, n - 5, n, 5); g.fillRect(0, 0, n, 4); // relingas
 });
-const DE_GEMINI = ['madera-casco', 'madera-cubierta', 'lona-vela']; // nombres de texturas/<nombre>.webp disponibles
+const DE_GEMINI = ['madera-casco', 'madera-cubierta', 'lona-vela', 'toon-madera', 'toon-cubierta', 'toon-vela']; // nombres de texturas/<nombre>.webp disponibles
 const TEX = {};
 function tex(nombre, repetir = true) {
   if (TEX[nombre]) return TEX[nombre];
