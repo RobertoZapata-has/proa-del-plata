@@ -1,6 +1,6 @@
 // Proa del Plata · service worker: guarda el juego en el celular para jugar sin internet.
 // Cambiar VERSION cada vez que se publica, para que los celulares bajen lo nuevo.
-const VERSION = 'pdp-2026-12-05a';
+const VERSION = 'pdp-2026-12-05b';
 // Las librerías de afuera (three.js, etc.) van en un cajón aparte que NO se borra al actualizar.
 // Cambiar LIBS solo si se cambia la versión de alguna librería.
 const LIBS = 'pdp-librerias-1';

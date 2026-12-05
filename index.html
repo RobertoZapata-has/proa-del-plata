@@ -118,6 +118,19 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stro
 @keyframes entra{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
 .aviso.sale{opacity:0;transition:opacity .4s}
 
+/* dos en este cel: tapa todo mientras se pasan el celular */
+.tapa{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:calc(var(--st) + 16px) 16px calc(var(--sb) + 16px);background:radial-gradient(circle at 50% 30%,#1d5fa8,var(--marino) 70%)}
+.tapa.r{background:radial-gradient(circle at 50% 30%,#a8322a,#3a0f12 72%)}
+.tapa[hidden]{display:none}
+.tapa .caja{width:min(100%,420px);max-height:100%;overflow:auto;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+.tapa img{width:min(52vw,190px);aspect-ratio:1;object-fit:cover;border:3px solid #fff;border-radius:16px;box-shadow:5px 5px 0 var(--marino),0 10px 24px #0008}
+.tapa .quien{margin:0;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--oro2);font-size:13px}
+.tapa h2{margin:0;font-family:var(--dela);font-weight:400;font-size:clamp(28px,8vw,40px);color:#fff;-webkit-text-stroke:1px var(--marino);text-shadow:3px 3px 0 var(--marino)}
+.tapa .sub{margin:0;font-weight:800;color:#fff;font-size:15px}
+.tapa .nota{margin:0;font-size:14px;font-style:italic;color:var(--agua2)}
+.tapa .paso{background:#fff;color:var(--marino);border:3px solid var(--marino);border-radius:12px;padding:10px 12px;width:100%;box-sizing:border-box;text-align:left;display:flex;flex-direction:column;gap:3px;font-size:14px;box-shadow:4px 4px 0 var(--marino)}
+.tapa .btn{width:100%;flex:none}
+.tapa .btn.chico{background:transparent;border-color:rgba(255,255,255,.5);min-height:38px;font-size:13px}
 #grito{position:fixed;inset:0;z-index:30;display:grid;place-items:center;pointer-events:none}
 #grito .g{font-family:var(--dela);font-size:clamp(44px,14vw,96px);color:var(--paja);-webkit-text-stroke:3px var(--marino);
   text-shadow:5px 5px 0 var(--marino),-2px -2px 0 #fff,2px -2px 0 #fff,-2px 2px 0 #fff;transform:rotate(-6deg);animation:grito 1.6s cubic-bezier(.2,1.6,.4,1) both;text-align:center;line-height:.95}
@@ -398,6 +411,7 @@ body.pelicula #arriba,body.pelicula #abajo,body.pelicula #avisos{opacity:0;point
   <div class="menu" id="menuPortada"></div>
 </div>
 
+<div class="tapa" id="tapa" hidden></div>
 <div class="capa oscura" id="modal" hidden><div class="pergamino" id="modalC"></div></div>
 
 <div id="chat" hidden>

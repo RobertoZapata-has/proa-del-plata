@@ -16,6 +16,7 @@ const borrar = k => { try { localStorage.removeItem(k); } catch (e) {} };
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 const bandoDe = q => (q === 'h' ? 'p' : 'r');
 const nombreBarco = (q, rol) => R.NOMBRES[bandoDe(q)][rol];
+const laNave = (q, rol) => { const n = nombreBarco(q, rol); return (/^(Bergant|Falucho)/.test(n) ? 'el ' : 'la ') + n; };
 const corto = rol => ({ fragata: 'Fragata', bergantin: 'Bergantín', goleta: 'Goleta', canonera: 'Cañonera', falucho: 'Falucho' })[rol];
 const cortoBando = (q, rol) => bandoDe(q) === 'r' ? ({ fragata: 'Corbeta', bergantin: 'Bergantín', goleta: 'Goleta', canonera: 'Balandra', falucho: 'Lancha' })[rol] : corto(rol);
 const icono = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
@@ -59,18 +60,24 @@ const S = {
   sala: null, red: null, pend: null, rivalFlota: null, chat: [], chatNuevo: false, conectado: false,
   poder: null, orient: true, mira: null, sel: null, dir: 1,
   ocupado: false, vista: 'mio',
+  flotas: null, listos: null, // modo de a dos en el mismo cel: las dos flotas y quién ya zarpó
 };
 window.__S = S;
 const rival = () => R.otro(S.yo);
 const rivalCpu = () => (S.tipo === 'mision' && capitulo(S.mision)?.rival) || 'Romarate';
-const nombreRival = () => S.modo === 'cpu' ? rivalCpu() : 'tu amigo';
-const NombreRival = () => S.modo === 'cpu' ? rivalCpu() : 'Tu amigo';
+const jefe = q => (bandoDe(q) === 'p' ? 'Brown' : 'Romarate');
+const nombreRival = () => S.modo === 'cpu' ? rivalCpu() : S.modo === 'local' ? jefe(rival()) : 'tu amigo';
+const NombreRival = () => S.modo === 'cpu' ? rivalCpu() : S.modo === 'local' ? jefe(rival()) : 'Tu amigo';
 const clavePartida = t => t === 'parte' ? 'pdp-parte' : t === 'mision' ? 'pdp-mision' : 'pdp-cpu';
 
 function estado() { S.est = R.reconstruir(S.cfg, S.yo, S.flota, S.log); return S.est; }
 
 function guardar() {
   if (S.modo === 'cpu') escribir(clavePartida(S.tipo), { cfg: S.cfg, flota: S.flota, flotaCpu: S.flotaCpu, log: S.log, nivel: S.nivel, listo: S.listo, tipo: S.tipo, mision: S.mision, fecha: S.fecha });
+  if (S.modo === 'local' && S.flotas) {
+    S.flotas[S.yo] = S.flota;
+    escribir('pdp-local', { cfg: S.cfg, flotas: S.flotas, listos: S.listos, log: S.log });
+  }
   if (S.modo === 'online' && S.sala) {
     escribir('pdp-sala-' + S.sala, { yo: S.yo, cfg: S.cfg, flota: S.flota, log: S.log, listo: S.listo, rivalListo: S.rivalListo, pend: S.pend, rivalFlota: S.rivalFlota, chat: S.chat.slice(-60), tokInv: S.tokInv || null, ts: Date.now() });
     escribir('pdp-ultima', { sala: S.sala, yo: S.yo, fin: !!(S.est && S.est.fin), ts: Date.now() });
@@ -159,7 +166,7 @@ function pintarTabla() {
         ${girar ? `<button class="btn chico" data-act="orient">${icono('girar')}</button>` : ''}
         <button class="btn fuego" data-act="fuego" ${ok ? '' : 'disabled'}>${S.poder ? icono(S.poder === 'maniobra' ? 'maniobra' : S.poder) : icono('fuego')} ${texto}</button></div>`;
     } else if (est.turno === rival() && !S.ocupado) {
-      h = `<div class="espera">${OLA_SVG}<span>${S.modo === 'cpu' ? rivalCpu() + ' prepara los cañones…' : (S.conectado ? 'Turno de tu amigo…' : 'Tu amigo se desconectó. Lo esperamos…')}</span></div>
+      h = `<div class="espera">${OLA_SVG}<span>${S.modo === 'cpu' ? rivalCpu() + ' prepara los cañones…' : S.modo === 'local' ? 'Le toca a ' + jefe(rival()) + '…' : (S.conectado ? 'Turno de tu amigo…' : 'Tu amigo se desconectó. Lo esperamos…')}</span></div>
       <div class="botones" style="margin-top:8px">${S.modo === 'online' && !S.conectado ? `<button class="btn chico" data-act="abandonar"><span>Abandonar</span></button>` : ''}<button class="btn" data-act="vista">${icono('ojo')} ${S.vista === 'mio' ? 'Ver aguas enemigas' : 'Ver mi flota'}</button></div>`;
     } else {
       h = `<div class="espera">${OLA_SVG}<span>${S.pend ? 'Disparando…' : '¡Fuego!'}</span></div>`;
@@ -322,7 +329,9 @@ function pintarPortada() {
       <button class="btn modo" data-p="campana">${icono('bengala')}<span class="tx">Campaña 1814<small>${misViva ? `Seguí: ${capitulo(mis.mision).titulo}` : `${totE}/${CAPITULOS.length * 3} ★ · la historia de Brown`}</small></span></button>
     </div>
     <button class="btn ${sala ? '' : 'fuego'}" data-p="online">${icono('botella')} <span class="tx">Jugar con un amigo<small>Le mandás un link por WhatsApp</small></span></button>
-    <button class="btn azul" data-p="cpu">${icono('fuego')} <span class="tx">Contra la compu<small>Romarate te espera en el río</small></span></button>`;
+    <button class="btn azul" data-p="cpu">${icono('fuego')} <span class="tx">Contra la compu<small>Romarate te espera en el río</small></span></button>
+    <button class="btn" data-p="local">${icono('ancla')} <span class="tx">Dos en este cel<small>Sin internet: se pasan el celular</small></span></button>`;
+  if (localViva()) h += `<button class="btn" data-p="seguirLocal">${icono('ancla')} <span class="tx">Seguir la partida de a dos</span></button>`;
   if (cpuViva) h += `<button class="btn" data-p="seguirCpu">${icono('ancla')} <span class="tx">Seguir la partida con Romarate</span></button>`;
   if (!sala && ult && ult.sala && !ult.fin && leer('pdp-sala-' + ult.sala)) h += `<div class="fila-volver"><button class="btn" data-p="ultima" data-s="${ult.sala}">${icono('ancla')} <span class="tx">Volver a la partida online<small>Sala ${ult.sala}</small></span></button><button class="btn chico" data-p="descartar" data-s="${ult.sala}" aria-label="Descartar esa partida"><span>✕</span></button></div>`;
   h += `<div class="interruptor${A.noche ? ' on' : ''}" data-p="noche"><div class="t"><b>Combate nocturno</b><span>De noche no se ve nada: bengalas, memoria y maniobras</span></div><div class="llave"></div></div>
@@ -339,6 +348,8 @@ $('menuPortada').addEventListener('click', e => {
   if (p === 'instalar' && instalar) { instalar.prompt(); instalar = null; pintarPortada(); }
   if (p === 'cpu' && CAPITAN) elegirNivel();
   if (p === 'seguirCpu') reanudarCpu();
+  if (p === 'local' && CAPITAN) nuevaPartidaLocal();
+  if (p === 'seguirLocal') reanudarLocal();
   if (p === 'parte' && CAPITAN) empezarParte();
   if (p === 'campana' && CAPITAN) { const g = leer('pdp-mision'); if (g && g.cfg && capitulo(g.mision) && !R.reconstruir(g.cfg, 'h', g.flota, g.log).fin) reanudarCpu('mision'); else mostrarCampana(); }
   if (p === 'online') crearSalaOnline();
@@ -374,7 +385,7 @@ $('modal').addEventListener('click', e => {
   if (m === 'calidad') { A.calidad = b.dataset.c; guardarAjustes(); esc.setCalidad(A.calidad); menu(); }
   if (m === 'reglas') mostrarReglas();
   if (m === 'inicio') { $('modal').hidden = true; irAlInicio(); }
-  if (m === 'abandonar') { $('modal').hidden = true; if (S.modo === 'cpu') borrar(clavePartida(S.tipo)); irAlInicio(); }
+  if (m === 'abandonar') { $('modal').hidden = true; if (S.modo === 'cpu') borrar(clavePartida(S.tipo)); if (S.modo === 'local') borrar('pdp-local'); irAlInicio(); }
   if (m === 'abandonarOnline') confirmarAbandono();
   if (m === 'abandonarSi') { $('modal').hidden = true; if (S.cfg) enviar({ t: 'abandono', gid: S.cfg.gid }); const sala = S.sala; setTimeout(() => { abandonarSala(sala); irAlInicio(); }, 300); }
   if (m === 'salir') { $('modal').hidden = true; abandonarSala(S.sala); irAlInicio(); }
@@ -424,7 +435,7 @@ function menu() {
       <div class="opciones" style="margin-top:5px">${[['auto', 'Auto'], ['alta', 'Alta'], ['media', 'Media'], ['baja', 'Baja']].map(([k, n]) => `<button class="${q === k ? 'sel' : ''}" data-m="calidad" data-c="${k}">${n}</button>`).join('')}</div></div>
       ${S.modo === 'online' && S.yo === 'h' ? `<button class="btn azul" data-m="invitar">${icono('botella')} Volver a mandar el link</button>` : ''}
       <button class="btn" data-m="reglas">Cómo se juega</button>
-      ${S.modo === 'cpu' && S.tipo !== 'parte' && S.fase !== 'fin' ? `<button class="btn" data-m="abandonar">${S.tipo === 'mision' ? 'Abandonar el capítulo' : 'Abandonar esta partida'}</button>` : ''}
+      ${(S.modo === 'cpu' || S.modo === 'local') && S.tipo !== 'parte' && S.fase !== 'fin' ? `<button class="btn" data-m="abandonar">${S.tipo === 'mision' ? 'Abandonar el capítulo' : 'Abandonar esta partida'}</button>` : ''}
       ${S.tipo === 'mision' ? `<button class="btn" data-m="campana">Ver la campaña</button>` : ''}
       ${S.modo === 'online' ? `<button class="btn" data-m="abandonarOnline">Abandonar la batalla</button>` : ''}
       ${CAPITAN ? `<button class="btn" data-m="inicio">Volver a la portada</button>` : ''}
@@ -442,7 +453,7 @@ function mostrarInvitacion() {
     <p style="font-size:13.5px;font-style:italic;color:var(--suave);margin:10px 0 0">Vos comandás a los patriotas y tu amigo a los realistas. ${S.cfg && S.cfg.noche ? 'Es un combate nocturno.' : ''}</p>`);
 }
 function irAlInicio() {
-  $('modal').hidden = true;
+  $('modal').hidden = true; $('tapa').hidden = true;
   if (S.red) { S.red.cerrar(); S.red = null; }
   S.modo = null; S.tipo = null; S.mision = null; S.cfg = null; S.est = null; S.log = []; S.ocupado = false;
   history.replaceState(null, '', location.pathname);
@@ -458,7 +469,7 @@ pintarBotonSonido();
 //  ARMADO DE LA FLOTA
 // =====================================================================
 function empezarArmado() {
-  S.fase = S.listo ? (S.modo === 'cpu' || S.rivalListo ? 'combate' : 'espera') : 'armado';
+  S.fase = S.listo ? (S.modo === 'cpu' || S.modo === 'local' || S.rivalListo ? 'combate' : 'espera') : 'armado';
   if (S.fase === 'combate') return empezarCombate(true);
   prepararTablero(); estado(); sincronizar(true);
   S.sel = null; S.vista = 'mio'; esc.mirar('mio', true);
@@ -493,7 +504,7 @@ function barcoEn(r, c) { return S.flota.findIndex(b => R.celdasDe(b).some(([a, d
 function empezarCombate(restaurando = false) {
   S.fase = 'combate';
   prepararTablero(); estado();
-  if (S.est.fin) { S.fase = 'fin'; if (S.modo === 'cpu' && S.flotaCpu) S.rivalFlota = R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log).mia.barcos; }
+  if (S.est.fin) { S.fase = 'fin'; if (S.modo === 'cpu' && S.flotaCpu) S.rivalFlota = R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log).mia.barcos; if (S.modo === 'local') S.rivalFlota = R.reconstruir(S.cfg, rival(), S.flotas[rival()], S.log).mia.barcos; }
   sincronizar(true);
   S.poder = null; S.mira = null; S.sel = null;
   S.vista = S.est.turno === S.yo ? 'rival' : 'mio';
@@ -512,7 +523,7 @@ function actualizarTodo() {
   else if (S.fase === 'conectando') cartel('Proa del Plata', 'Conectando…', false);
   else if (S.fase === 'combate' && est) {
     const cuenta = S.cfg.resistir ? ` · aguantá ${Math.max(0, S.cfg.resistir - est.jugadas.g)}` : S.cfg.limite ? ` · víveres ${Math.max(0, S.cfg.limite - est.jugadas.h)}` : S.tipo === 'parte' ? ` · ${est.jugadas.h + 1}` : '';
-    const suTurno = (S.modo === 'cpu' ? 'Turno de ' + rivalCpu() : 'Turno de tu amigo') + cuenta;
+    const suTurno = (S.modo === 'cpu' ? 'Turno de ' + rivalCpu() : S.modo === 'local' ? 'Turno de ' + jefe(rival()) : 'Turno de tu amigo') + cuenta;
     const deQuien = S.pend ? S.yo : S.log.length ? S.log[S.log.length - 1].by : est.turno; // mientras se anima, de quién fue la jugada
     if (S.ocupado) cartel(deQuien === S.yo ? 'Tu turno' + cuenta : suTurno, '…', deQuien === S.yo);
     else if (est.turno === S.yo) cartel('Tu turno' + cuenta, S.poder ? R.PODERES[S.poder]?.nombre || 'Maniobra' : (S.cfg.noche ? 'Combate nocturno · ' : '') + 'Elegí dónde disparar', true);
@@ -627,6 +638,7 @@ function zarpar() {
   S.listo = true; S.sel = null; esc.resaltar('mio', []);
   guardar();
   if (S.modo === 'cpu') return empezarCombate();
+  if (S.modo === 'local') return zarparLocal();
   enviar({ t: 'listo', gid: S.cfg.gid });
   if (S.rivalListo) empezarCombate();
   else { S.fase = 'espera'; actualizarTodo(); if (S.yo === 'h' && !S.conectado) mostrarInvitacion(); }
@@ -661,9 +673,9 @@ function jugar(act) {
     encolar(ev);
     return;
   }
-  if (S.modo === 'cpu') {
-    const estCpu = R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log);
-    const ev = R.sellar(R.resolverAtaque(S.cfg, estCpu.mia, act), n, S.yo);
+  if (S.modo === 'cpu' || S.modo === 'local') {
+    const estEl = S.modo === 'cpu' ? R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log) : R.reconstruir(S.cfg, rival(), S.flotas[rival()], S.log);
+    const ev = R.sellar(R.resolverAtaque(S.cfg, estEl.mia, act), n, S.yo);
     encolar(ev);
   } else {
     S.pend = { n, act }; S.ocupado = true; guardar(); actualizarTodo();
@@ -702,6 +714,7 @@ async function procesar(ev, animar) {
   if (ev.by === rival() && ev.k === 'tiro' && ev.mina) aviso(`¡Tu mina explotó! ${NombreRival()} pierde su próximo turno`, 'oro', 3200);
   actualizarTodo();
   turnoCpuSiToca();
+  if (S.modo === 'local' && est.turno !== S.yo) { await esperar(1100); if (S.modo === 'local' && S.fase === 'combate') pasarCel(est.turno); }
 }
 
 async function animarEvento(ev, antes, est) {
@@ -709,7 +722,7 @@ async function animarEvento(ev, antes, est) {
   const tab = mio ? 'rival' : 'mio';
   if (ev.k === 'tiro') {
     if (S.vista !== tab) { S.vista = tab; await esc.mirar(tab, false, .9); }
-    if (!mio || S.modo === 'cpu') Sonido.disparo(!mio);
+    if (!mio || S.modo !== 'online') Sonido.disparo(!mio);
     let golpes = 0;
     await esc.disparo(tab, ev.res, [], bandoDe(mio ? rival() : S.yo), x => {
       if (x.o === 'agua') Sonido.agua();
@@ -745,7 +758,7 @@ async function animarEvento(ev, antes, est) {
       await esc.hundir(tab, h, bandoH, { cine: true, alGolpe: () => { Sonido.hundido(); if (!S.saltar) gotas(); if (navigator.vibrate) try { navigator.vibrate(mio ? [60] : [120, 60, 220]); } catch (e) {} } });
       $('saltar').hidden = true;
       $('cine').classList.remove('on'); document.body.classList.remove('pelicula');
-      aviso(mio ? `Hundiste la ${nombreBarco(rival(), h.rol)}` : `Te hundieron la ${nombreBarco(S.yo, h.rol)}`, mio ? 'oro' : 'rojo', 3200);
+      aviso(mio ? `Hundiste ${laNave(rival(), h.rol)}` : `Te hundieron ${laNave(S.yo, h.rol)}`, mio ? 'oro' : 'rojo', 3200);
       if (S.saltar) { S.saltar = false; continue; } // saltaron la película: sin la viñeta
       vineta(bandoH, 'hundido', { lado: ladoDe(bandoH), ono: '¡HUNDIDO!', texto: null, dur: 2600 });
       await esperar(900);
@@ -782,7 +795,7 @@ async function animarEvento(ev, antes, est) {
       Sonido.maniobra();
       const b = est.mia.barcos[ev.sec.i];
       await esc.maniobrar(ev.sec.i, ev.sec.d, b);
-      aviso(`La ${nombreBarco(S.yo, b.rol)} se escabulle en la oscuridad`, 'oro');
+      { const n = laNave(S.yo, b.rol); aviso(`${n[0].toUpperCase() + n.slice(1)} se escabulle en la oscuridad`, 'oro'); }
     } else { Sonido.maniobra(); aviso(`${NombreRival()} maniobró en la oscuridad: perdiste su rastro`, 'rojo', 3500); await esperar(600); }
   }
 }
@@ -838,6 +851,7 @@ async function terminar() {
   await esperar(500);
   if (gane) { Sonido.victoria(); vineta(bandoDe(S.yo), 'victoria', { lado: 'abajo', dur: 3200 }); } else { Sonido.derrota(); vineta(bandoDe(rival()), 'victoria', { lado: 'arriba', dur: 3200 }); }
   if (S.modo === 'cpu') { S.rivalFlota = R.reconstruir(S.cfg, 'g', S.flotaCpu, S.log).mia.barcos; esc.revelar(S.rivalFlota, bandoDe(rival())); }
+  else if (S.modo === 'local') { S.rivalFlota = R.reconstruir(S.cfg, rival(), S.flotas[rival()], S.log).mia.barcos; esc.revelar(S.rivalFlota, bandoDe(rival())); borrar('pdp-local'); }
   else enviarRevela();
   if (S.tipo === 'parte') registrarParte();
   if (S.tipo === 'mision') registrarMision();
@@ -863,7 +877,7 @@ function mostrarFin() {
       <b class="nombre">${P.nombre.toUpperCase()}</b>
       <b class="premio">$ ${premio} <small>pesos fuertes</small></b>
       <table>
-        <tr><td></td><td>Vos</td><td>${S.modo === 'cpu' ? 'Romarate' : 'Tu amigo'}</td></tr>
+        <tr><td></td><td>${S.modo === 'local' ? jefe(S.yo) : 'Vos'}</td><td>${S.modo === 'cpu' ? 'Romarate' : S.modo === 'local' ? jefe(rival()) : 'Tu amigo'}</td></tr>
         <tr><td>Tiros</td><td>${yo.tiros}</td><td>${el.tiros}</td></tr>
         <tr><td>Aciertos</td><td>${yo.aciertos} (${prec(yo)})</td><td>${el.aciertos} (${prec(el)})</td></tr>
         <tr><td>Hundidos</td><td>${yo.hundidos}</td><td>${el.hundidos}</td></tr>
@@ -910,6 +924,88 @@ async function turnoCpuSiToca() {
   else if (act.k === 'maniobra') ev = R.eventoManiobra(estCpu.mia, act.i, act.d);
   else ev = R.resolverAtaque(S.cfg, R.reconstruir(S.cfg, 'h', S.flota, S.log).mia, act);
   encolar(R.sellar(ev, n, 'g'));
+}
+
+// =====================================================================
+//  DOS EN ESTE CEL (sin internet: se pasan el celular)
+// =====================================================================
+function localViva() {
+  const g = leer('pdp-local');
+  return !!(g && g.cfg && g.flotas && !(g.listos.h && g.listos.g && R.reconstruir(g.cfg, 'h', g.flotas.h, g.log).fin));
+}
+function nuevaPartidaLocal(prev) {
+  const cfg = cfgNueva(prev ? R.otro(prev.empieza) : null, prev && prev.mapa);
+  if (prev) cfg.noche = prev.noche;
+  const mapa = R.mapaPorId(cfg.mapa);
+  Object.assign(S, { modo: 'local', tipo: null, mision: null, fecha: null, cfg, log: [], pend: null, rivalFlota: null,
+    flotas: { h: R.flotaAlAzar(mapa), g: R.flotaAlAzar(mapa) }, listos: { h: false, g: false } });
+  S.yo = 'h'; S.flota = S.flotas.h;
+  guardar(); $('modal').hidden = true;
+  pasarCel('h', `${mapa.nombre}: ${mapa.texto}`);
+}
+function reanudarLocal() {
+  const g = leer('pdp-local'); if (!g) return;
+  Object.assign(S, { modo: 'local', tipo: null, mision: null, fecha: null, cfg: g.cfg, flotas: g.flotas, listos: g.listos, log: g.log || [], pend: null, rivalFlota: null });
+  const q = !g.listos.h ? 'h' : !g.listos.g ? 'g' : R.reconstruir(g.cfg, 'h', g.flotas.h, g.log).turno;
+  S.yo = q; S.flota = S.flotas[q];
+  pasarCel(q);
+}
+function zarparLocal() {
+  S.listos[S.yo] = true; guardar();
+  if (!S.listos[rival()]) return pasarCel(rival());
+  pasarCel(S.cfg.empieza, null, true);
+}
+// lo que le hizo el otro a tu flota desde tu última jugada
+function resumenPara(q) {
+  let i = S.log.length - 1;
+  while (i >= 0 && S.log[i].by !== q) i--;
+  const lineas = [];
+  for (const ev of S.log.slice(i + 1)) {
+    if (ev.by === q) continue;
+    if (ev.k === 'mina') lineas.push('Escondió una mina en sus aguas.');
+    else if (ev.k === 'maniobra') lineas.push('Maniobró en la oscuridad: perdiste su rastro.');
+    else if (ev.k === 'tiro') {
+      const res = ev.res || [];
+      const imp = res.filter(x => x.o === 'impacto' || x.o === 'hundido').length;
+      const celdas = res.map(x => R.nombreCelda(x.r, x.c)).join(', ');
+      if (ev.p) lineas.push(`Usó ${R.PODERES[ev.p].nombre.toLowerCase()}: ${imp ? `${imp} impacto${imp > 1 ? 's' : ''}` : 'todo agua'}.`);
+      else if (ev.k === 'tiro' && res.length) lineas.push(`Tiró a ${celdas}: ${imp ? '¡impacto!' : res.some(x => x.o === 'mina') ? '¡pisó tu mina!' : 'agua'}`);
+      for (const h of ev.hund || []) lineas.push(`<b>Te hundieron ${laNave(q, h.rol)}.</b>`);
+    }
+  }
+  return lineas;
+}
+// la pantalla que tapa todo mientras se pasan el cel
+function pasarCel(q, nota = null, arranca = false) {
+  S.ocupado = true; S.mira = null; S.poder = null; S.sel = null;
+  esc.resaltar('rival', []); esc.resaltar('mio', []);
+  const t = $('tapa'), B = bandoDe(q), P = PERSONAJES[B];
+  const armando = !S.listos[q];
+  const lineas = armando ? [] : resumenPara(q);
+  const sub = armando ? (q === 'h' ? 'Primero acomodan los patriotas.' : 'Ahora acomodan los realistas.')
+    : arranca ? '¡Arranca la batalla! Empiezan ellos.' : '';
+  t.className = 'tapa ' + B;
+  t.innerHTML = `<div class="caja">
+      <img src="vigias/${P.id}-${armando ? 'catalejo' : lineas.some(l => l.includes('hundieron') || l.includes('impacto')) ? 'alarma' : 'neutro'}.webp" alt="">
+      <p class="quien">${B === 'p' ? 'Patriotas' : 'Realistas'}</p>
+      <h2>Le toca a ${jefe(q)}</h2>
+      <p class="sub">${sub ? sub + ' ' : ''}Pasale el cel. Que el otro no mire.</p>
+      ${nota ? `<p class="nota">${nota}</p>` : ''}
+      ${lineas.length ? `<div class="paso"><b>Mientras no mirabas, ${jefe(R.otro(q))}:</b>${lineas.map(l => `<span>${l}</span>`).join('')}</div>` : ''}
+      <button class="btn fuego" id="tapaOk">${icono('ancla')} Listo, soy ${jefe(q)}</button>
+      <button class="btn chico" id="tapaSalir"><span>Volver a la portada</span></button>
+    </div>`;
+  t.hidden = false;
+  if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+  $('tapaOk').onclick = () => {
+    Sonido.desbloquear(); Sonido.tic();
+    t.hidden = true; S.ocupado = false;
+    S.yo = q; S.flota = S.flotas[q]; S.listo = S.listos[q]; S.rivalListo = S.listos[R.otro(q)]; S.vista = 'mio';
+    if (!S.listo) return empezarArmado();
+    empezarCombate(true);
+    if (S.est && !S.est.fin && S.est.turno === q) { Sonido.turno(); aviso('Tu turno: elegí dónde disparar', 'oro', 2600); }
+  };
+  $('tapaSalir').onclick = () => { Sonido.tic(); irAlInicio(); };
 }
 
 // =====================================================================
@@ -1167,6 +1263,7 @@ function pedirRevancha() {
   if (S.tipo === 'mision') return nuevaMision(S.mision);
   if (S.tipo === 'parte') return mostrarFinParte();
   if (S.modo === 'cpu') return nuevaPartidaCpu(S.cfg);
+  if (S.modo === 'local') return nuevaPartidaLocal(S.cfg);
   if (S.yo === 'h') revanchaAnfitrion();
   else { enviar({ t: 'revancha', gid: S.cfg.gid }); aviso('Pediste la revancha. Esperando a tu amigo…', 'oro'); }
 }
